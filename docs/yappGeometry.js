@@ -1,7 +1,7 @@
-// fileVersion: [1] - 12-12-2026 - 15:30
+// fileVersion: [2] - 12-12-2026 - 19:45
 // Simplified 3D geometry builder for the YAPP_Box preview.
-// Builds a rounded box shell with cutouts, and decorative approximations
-// of boxMounts, lightTubes, pushButtons, connectors and pcbStands.
+// The box is built as an assembly of opaque slabs (floor, four walls, lid)
+// so faces and contours are clearly visible against the light background.
 
 import * as THREE from "three";
 import { computeShell, getPCB, yappConstants } from "./yappState.js";
@@ -51,123 +51,113 @@ function cutoutShape(item) {
   return s;
 }
 
-// Center a cutout shape geometry at its own centroid so rotation/positioning is predictable.
-function centerShapeGeometry(shape) {
-  const geo = new THREE.ShapeGeometry(shape, 24);
+// Build the base as an assembly: floor slab + four wall slabs.
+// Opaque materials so every face is clearly visible.
+function buildBase(p, shell, materials) {
+  const group = new THREE.Group();
+
+  // Floor
+  const floorGeo = new THREE.BoxGeometry(shell.shellLength, shell.shellWidth, p.basePlaneThickness);
+  const floor = new THREE.Mesh(floorGeo, materials.wall);
+  floor.position.set(shell.shellLength / 2, shell.shellWidth / 2, p.basePlaneThickness / 2);
+  group.add(floor);
+
+  // Walls: front (X = shellLength), back (X = 0), left (Y = 0), right (Y = shellWidth)
+  const wallH = p.baseWallHeight;
+  const wallZ = p.basePlaneThickness + wallH / 2;
+
+  const frontBackGeo = new THREE.BoxGeometry(p.wallThickness, shell.shellWidth, wallH);
+  const front = new THREE.Mesh(frontBackGeo, materials.wall);
+  front.position.set(shell.shellLength - p.wallThickness / 2, shell.shellWidth / 2, wallZ);
+  group.add(front);
+
+  const back = new THREE.Mesh(frontBackGeo, materials.wall);
+  back.position.set(p.wallThickness / 2, shell.shellWidth / 2, wallZ);
+  group.add(back);
+
+  const leftRightGeo = new THREE.BoxGeometry(shell.shellLength - 2 * p.wallThickness, p.wallThickness, wallH);
+  const left = new THREE.Mesh(leftRightGeo, materials.wall);
+  left.position.set(shell.shellLength / 2, p.wallThickness / 2, wallZ);
+  group.add(left);
+
+  const right = new THREE.Mesh(leftRightGeo, materials.wall);
+  right.position.set(shell.shellLength / 2, shell.shellWidth - p.wallThickness / 2, wallZ);
+  group.add(right);
+
+  return group;
+}
+
+// Build the lid as a single slab on top.
+function buildLid(p, shell, materials) {
+  const group = new THREE.Group();
+  const lidGeo = new THREE.BoxGeometry(shell.shellLength, shell.shellWidth, p.lidPlaneThickness);
+  const lid = new THREE.Mesh(lidGeo, materials.lid);
+  lid.position.set(shell.shellLength / 2, shell.shellWidth / 2, shell.shellHeight - p.lidPlaneThickness / 2);
+  group.add(lid);
+  return group;
+}
+
+// Place a cutout marker on a face. Cutouts are drawn as thin dark slabs
+// slightly proud of the wall surface so they are clearly visible.
+function addCutoutToFace(group, face, item, p, shell) {
+  const shape = cutoutShape(item);
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: 0.3, bevelEnabled: false, curveSegments: 16 });
+  // Center the shape on its own centroid for predictable placement.
   geo.computeBoundingBox();
   const bb = geo.boundingBox;
-  const cx = (bb.min.x + bb.max.x) / 2;
-  const cy = (bb.min.y + bb.max.y) / 2;
-  geo.translate(-cx, -cy, 0);
-  return geo;
-}
+  geo.translate(-(bb.min.x + bb.max.x) / 2, -(bb.min.y + bb.max.y) / 2, 0);
 
-// Build the outer shell mesh (box with rounded vertical edges via ExtrudeGeometry).
-function buildShellMesh(p, shell, material) {
-  const shape = roundedRectShape(shell.shellLength, shell.shellWidth, p.roundRadius);
-  const geo = new THREE.ExtrudeGeometry(shape, {
-    depth: shell.shellHeight,
-    bevelEnabled: false,
-    curveSegments: 12,
-  });
-  // ExtrudeGeometry extrudes along +Z; rotate so height is along Z already (it is).
-  const mesh = new THREE.Mesh(geo, material);
-  mesh.position.set(0, 0, 0);
-  return mesh;
-}
-
-// Hollow the shell: subtract inner cavity. We approximate by drawing the shell
-// as outer shell + inner cavity shell (BackSide) so interior is visible.
-function buildCavityMesh(p, shell, material) {
-  const inner = roundedRectShape(
-    shell.shellInsideLength,
-    shell.shellInsideWidth,
-    Math.max(p.roundRadius - p.wallThickness, 0.5)
-  );
-  const geo = new THREE.ExtrudeGeometry(inner, {
-    depth: shell.shellInsideHeight,
-    bevelEnabled: false,
-    curveSegments: 12,
-  });
-  const mesh = new THREE.Mesh(geo, material);
-  mesh.position.set(p.wallThickness, p.wallThickness, p.basePlaneThickness);
-  return mesh;
-}
-
-// Place a cutout on a face. Faces: front/back/left/right use wall faces; base/lid use planes.
-// We position using PCB coordinates for wall faces and box coordinates for base/lid,
-// matching the default yappCoordPCB behaviour approximately.
-function addCutoutToFace(group, face, item, p, shell, cutMaterial) {
-  const shape = cutoutShape(item);
-  const geo = centerShapeGeometry(shape);
-  const depth = item[6] > 0 ? item[6] : (face === "base" || face === "lid" ? p.lidPlaneThickness : p.wallThickness);
-  const angle = (item[7] || 0) * Math.PI / 180;
-  const pcb = getPCB(p, shell);
-
-  // Determine wall thickness for extrusion
-  const wall = (face === "base" || face === "lid") ?
-    (face === "base" ? p.basePlaneThickness : p.lidPlaneThickness) : p.wallThickness;
-
-  const extrudeGeo = new THREE.ExtrudeGeometry(shape, { depth: depth + 0.1, bevelEnabled: false, curveSegments: 16 });
-  extrudeGeo.translate(0, 0, -0.05);
-
-  const mesh = new THREE.Mesh(extrudeGeo, cutMaterial);
-
-  // Position per face. posX/posY are interpreted in PCB coords for wall faces,
-  // and box-inside coords for base/lid (simplified).
-  let pos = new THREE.Vector3();
-  let rot = new THREE.Euler();
+  const mesh = new THREE.Mesh(geo, materials.cut);
 
   const cx = item[0];
   const cy = item[1];
+  const pcb = getPCB(p, shell);
+  let pos = new THREE.Vector3();
+  let rot = new THREE.Euler();
 
   switch (face) {
-    case "front": // X = shellLength plane
-      pos.set(shell.shellLength - wall / 2, pcb.y + cy, pcb.z + cx);
+    case "front": // X = shellLength plane; cx along Y, cy along Z
+      pos.set(shell.shellLength + 0.15, pcb.y + cy, pcb.z + cx);
       rot.set(0, Math.PI / 2, 0);
       break;
     case "back": // X = 0 plane
-      pos.set(wall / 2, pcb.y + cy, pcb.z + cx);
+      pos.set(-0.15, pcb.y + cy, pcb.z + cx);
       rot.set(0, -Math.PI / 2, 0);
       break;
-    case "left": // Y = 0 plane
-      pos.set(pcb.x + cx, wall / 2, pcb.z + cy);
+    case "left": // Y = 0 plane; cx along X, cy along Z
+      pos.set(pcb.x + cx, -0.15, pcb.z + cy);
       rot.set(Math.PI / 2, 0, 0);
       break;
     case "right": // Y = shellWidth plane
-      pos.set(pcb.x + cx, shell.shellWidth - wall / 2, pcb.z + cy);
+      pos.set(pcb.x + cx, shell.shellWidth + 0.15, pcb.z + cy);
       rot.set(-Math.PI / 2, 0, 0);
       break;
-    case "base": // Z = 0 plane
-      pos.set(pcb.x + cx, pcb.y + cy, -wall / 2);
+    case "base": // Z = 0 plane; cx along X, cy along Y
+      pos.set(pcb.x + cx, pcb.y + cy, -0.15);
       rot.set(-Math.PI / 2, 0, 0);
       break;
-    case "lid": // Z = shellHeight plane; cutout shapes lie in the XY plane, no rotation
-      pos.set(pcb.x + cx, pcb.y + cy, shell.shellHeight - wall / 2);
+    case "lid": // Z = shellHeight plane; shape lies flat, no rotation
+      pos.set(pcb.x + cx, pcb.y + cy, shell.shellHeight + 0.15);
       rot.set(0, 0, 0);
       break;
   }
 
   mesh.position.copy(pos);
   mesh.rotation.copy(rot);
-  mesh.rotateZ(angle);
+  mesh.rotateZ((item[7] || 0) * Math.PI / 180);
   group.add(mesh);
 }
 
 // Decorative boxMounts: small tabs on outside of walls.
 function addBoxMounts(group, p, shell) {
   for (const m of stateBoxMounts) {
-    // m: [pos, screwDiameter, widthExtra, height, fillet]
-    // Simplified: a small cylinder + tab approximation on each named face.
-    // We only render one representative mount per entry for simplicity.
-    const faces = m.find(v => typeof v === "number" && v <= C.yappLeft && v >= C.yappBack) ?
-      extractFaces(m) : ["yappBack"];
+    const faces = extractFaces(m);
     for (const face of faces) {
       const tab = new THREE.Mesh(
         new THREE.BoxGeometry(p.wallThickness * 2, p.wallThickness * 2, m[3] || 5),
         new THREE.MeshStandardMaterial({ color: 0x888888 })
       );
-      positionMount(tab, face, m[0], p, shell);
+      positionMount(tab, face, p, shell);
       group.add(tab);
     }
   }
@@ -184,20 +174,20 @@ function extractFaces(item) {
   });
 }
 
-function positionMount(mesh, face, pos, p, shell) {
+function positionMount(mesh, face, p, shell) {
   const seamZ = p.basePlaneThickness + p.baseWallHeight;
+  const h = mesh.geometry.parameters.height / 2;
   switch (face) {
-    case "front": mesh.position.set(shell.shellLength, shell.shellWidth / 2, seamZ - (mesh.geometry.parameters.height / 2)); break;
-    case "back":  mesh.position.set(0, shell.shellWidth / 2, seamZ - (mesh.geometry.parameters.height / 2)); break;
-    case "left":  mesh.position.set(shell.shellLength / 2, 0, seamZ - (mesh.geometry.parameters.height / 2)); break;
-    case "right": mesh.position.set(shell.shellLength / 2, shell.shellWidth, seamZ - (mesh.geometry.parameters.height / 2)); break;
+    case "front": mesh.position.set(shell.shellLength, shell.shellWidth / 2, seamZ - h); break;
+    case "back":  mesh.position.set(0, shell.shellWidth / 2, seamZ - h); break;
+    case "left":  mesh.position.set(shell.shellLength / 2, 0, seamZ - h); break;
+    case "right": mesh.position.set(shell.shellLength / 2, shell.shellWidth, seamZ - h); break;
   }
 }
 
 // Light tubes: cylinders through the lid.
 function addLightTubes(group, p, shell) {
   for (const t of stateLightTubes) {
-    // t: [posx, posy, tubeLength, tubeWidth, tubeWall, gapAbovePcb, type]
     const type = t[6];
     const d = Math.max(t[2], t[3]) + 2 * t[4];
     const geo = type === C.yappCircle ?
@@ -214,7 +204,6 @@ function addLightTubes(group, p, shell) {
 // Push buttons: cap cylinder/box sticking above lid.
 function addPushButtons(group, p, shell) {
   for (const b of statePushButtons) {
-    // b: [posx, posy, capLength, capWidth, capRadius, ...]
     const shape = b[10] || C.yappRectangle;
     let geo;
     if (shape === C.yappCircle) {
@@ -232,7 +221,6 @@ function addPushButtons(group, p, shell) {
 // Connectors: small cylinders between base and lid.
 function addConnectors(group, p, shell) {
   for (const c of stateConnectors) {
-    // c: [posx, posy, standHeight, screwD, screwHeadD, insertD, outsideD, ...]
     const outD = Math.max(c[6] || 4, (c[5] || 3) * 1.5 + 0.2);
     const geo = new THREE.CylinderGeometry(outD / 2, outD / 2, c[2] || 5, 20);
     const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0xcc8833 }));
@@ -275,34 +263,30 @@ export function buildBoxPreview(state, options = {}) {
   const shell = computeShell(p);
   const group = new THREE.Group();
 
-  const shellMat = new THREE.MeshStandardMaterial({
-    color: options.wireframe ? 0x3d7bfd : 0xdde3ea,
-    wireframe: options.wireframe || false,
-    transparent: true,
-    opacity: options.wireframe ? 1 : 0.55,
-    side: THREE.DoubleSide,
-  });
-  const cavityMat = new THREE.MeshStandardMaterial({
-    color: 0xc4ccd6,
-    wireframe: options.wireframe || false,
-    transparent: true,
-    opacity: options.wireframe ? 0.5 : 0.3,
-    side: THREE.BackSide,
-  });
-  const cutMat = new THREE.MeshStandardMaterial({
-    color: 0x556070,
-    wireframe: options.wireframe || false,
-    transparent: true,
-    opacity: options.wireframe ? 1 : 0.9,
-  });
+  const materials = {
+    wall: new THREE.MeshStandardMaterial({
+      color: options.wireframe ? 0x3d7bfd : 0xc8cdd4,
+      wireframe: options.wireframe || false,
+      transparent: true,
+      opacity: options.wireframe ? 1 : 0.9,
+    }),
+    lid: new THREE.MeshStandardMaterial({
+      color: options.wireframe ? 0x3d7bfd : 0xaeb4bc,
+      wireframe: options.wireframe || false,
+      transparent: true,
+      opacity: options.wireframe ? 1 : 0.9,
+    }),
+    cut: new THREE.MeshStandardMaterial({
+      color: 0x44506a,
+      wireframe: options.wireframe || false,
+    }),
+  };
 
   if (options.showBase !== false) {
-    const baseGroup = new THREE.Group();
-    baseGroup.add(buildShellMesh(p, shell, shellMat));
-    baseGroup.add(buildCavityMesh(p, shell, cavityMat));
+    const baseGroup = buildBase(p, shell, materials);
     for (const face of ["front", "back", "left", "right", "base"]) {
       for (const item of state["cutouts" + face.charAt(0).toUpperCase() + face.slice(1)] || []) {
-        addCutoutToFace(baseGroup, face, item, p, shell, cutMat);
+        addCutoutToFace(baseGroup, face, item, p, shell);
       }
     }
     addPcbStands(baseGroup, p, shell);
@@ -312,15 +296,9 @@ export function buildBoxPreview(state, options = {}) {
   }
 
   if (options.showLid !== false) {
-    const lidGroup = new THREE.Group();
-    // Lid is the top portion; for simplicity draw a thin slab at the top.
-    const lidGeo = new THREE.BoxGeometry(shell.shellLength, shell.shellWidth, p.lidPlaneThickness);
-    const lidMesh = new THREE.Mesh(lidGeo, shellMat.clone());
-    lidMesh.material.opacity = options.wireframe ? 1 : 0.65;
-    lidMesh.position.set(0, 0, shell.shellHeight - p.lidPlaneThickness);
-    lidGroup.add(lidMesh);
+    const lidGroup = buildLid(p, shell, materials);
     for (const item of state.cutoutsLid || []) {
-      addCutoutToFace(lidGroup, "lid", item, p, shell, cutMat);
+      addCutoutToFace(lidGroup, "lid", item, p, shell);
     }
     addLightTubes(lidGroup, p, shell);
     addPushButtons(lidGroup, p, shell);

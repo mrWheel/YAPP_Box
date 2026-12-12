@@ -1,4 +1,4 @@
-// fileVersion: [1] - 12-12-2026 - 15:30
+// fileVersion: [2] - 12-12-2026 - 22:01
 // Central state for the YAPP_Box interactive manual.
 // Mirrors the parameter names and defaults of YAPP_Template_v3.scad.
 
@@ -68,6 +68,8 @@ export const defaultBoxParams = {
   roundRadius: 3.0,
   showSideBySide: true,
   onLidGap: 0,
+  outerColor: "#c8cdd4",
+  innerColor: "#4f81c7",
 };
 
 // Derived shell dimensions, same formulas as YAPPgenerator_v3.scad.

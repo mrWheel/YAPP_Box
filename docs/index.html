@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>YAPP_Box Interactive Manual</title>
+<link rel="stylesheet" href="style.css">
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<div id="app">
+  <aside id="sidebar">
+    <h1>YAPP_Box<br><small>Interactive Manual</small></h1>
+    <nav id="pageNav"></nav>
+    <div id="sidebarFooter">
+      <p>Preview is simplified. For the full generator see the
+      <a href="https://github.com/mrWheel/YAPP_Box" target="_blank" rel="noopener">repository</a>.</p>
+    </div>
+  </aside>
+  <main id="content">
+    <section id="page-box" class="page"></section>
+    <section id="page-cutouts" class="page hidden"></section>
+    <section id="page-features" class="page hidden"></section>
+    <section id="page-array-editors" class="page hidden"></section>
+  </main>
+  <aside id="viewport">
+    <div id="canvasContainer"></div>
+    <div id="viewportControls">
+      <button id="btnResetView" title="Reset view">Reset view</button>
+      <label><input type="checkbox" id="chkWireframe"> Wireframe</label>
+      <label><input type="checkbox" id="chkLid" checked> Lid</label>
+      <label><input type="checkbox" id="chkBase" checked> Base</label>
+      <label><input type="checkbox" id="chkPcb" checked> PCB</label>
+    </div>
+  </aside>
+</div>
+<script type="module" src="main.js"></script>
+</body>
+</html>

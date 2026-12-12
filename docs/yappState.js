@@ -66,6 +66,8 @@ export const defaultBoxParams = {
   ridgeSlack: 0.3,
   ridgeGap: 0.5,
   roundRadius: 3.0,
+  showSideBySide: true,
+  onLidGap: 0,
 };
 
 // Derived shell dimensions, same formulas as YAPPgenerator_v3.scad.

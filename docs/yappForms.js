@@ -79,6 +79,28 @@ export function buildBoxPage(container) {
 
   container.append(fs);
 
+  // Preview layout options
+  const layoutFs = document.createElement("fieldset");
+  layoutFs.className = "fieldset";
+  const layoutLegend = document.createElement("legend");
+  layoutLegend.textContent = "Preview layout";
+  layoutFs.append(layoutLegend);
+
+  const sideBySideRow = document.createElement("div");
+  sideBySideRow.className = "param-row";
+  const sideBySideLab = document.createElement("label");
+  sideBySideLab.textContent = "Show side by side";
+  const sideBySideChk = document.createElement("input");
+  sideBySideChk.type = "checkbox";
+  sideBySideChk.checked = state.box.showSideBySide;
+  sideBySideChk.addEventListener("change", () => updateBoxParam("showSideBySide", sideBySideChk.checked));
+  sideBySideRow.append(sideBySideLab, sideBySideChk);
+  layoutFs.append(sideBySideRow);
+
+  layoutFs.append(numberRow("On-lid gap", state.box.onLidGap, v => updateBoxParam("onLidGap", v)));
+
+  container.append(layoutFs);
+
   const reset = document.createElement("button");
   reset.textContent = "Reset to defaults";
   reset.className = "btn-add";

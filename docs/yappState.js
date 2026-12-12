@@ -1,4 +1,4 @@
-// fileVersion: [3] - 12-12-2026 - 22:40
+// fileVersion: [4] - 12-12-2026 - 23:08
 // Central state for the YAPP_Box interactive manual.
 // Mirrors the parameter names and defaults of YAPP_Template_v3.scad.
 
@@ -107,8 +107,12 @@ export function getPCB(p, shell) {
 //   pushButtons:  [posx, posy, capLength, capWidth, capRadius, capAboveLid,
 //                  switchHeight, switchTravel, poleDiameter, shape]
 //   connectors:   [posx, posy, standHeight, screwDiameter, screwHeadDiameter,
-//                  insertDiameter, outsideDiameter]
-//   pcbStands:    [posx, posy, height, gap, diameter, pinDiameter, holeSlack]
+//                  insertDiameter, outsideDiameter, corner]
+//   pcbStands:    [posx, posy, height, gap, diameter, pinDiameter, holeSlack,
+//                  corner]
+//   corner: "none" (prime origin / yappBackLeft) | "allCorners" |
+//           "frontLeft" | "frontRight" | "backLeft" | "backRight"
+//           (issue #162, mirrors the generator's n(c) option set)
 //   labelsPlane:  [posx, posyOrZ, rotation, depth, plane, font, size, text]
 //   ridgeExt*:    [pos, width, height]
 export const state = {

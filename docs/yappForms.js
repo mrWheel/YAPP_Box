@@ -1,7 +1,7 @@
-// fileVersion: [2] - 12-12-2026 - 22:01
+// fileVersion: [3] - 12-12-2026 - 22:40
 // Form builders for the interactive manual pages.
 
-import { state, updateBoxParam, defaultBoxParams, shapeNames, faceNames, yappConstants, notify } from "./yappState.js?v=6";
+import { state, updateBoxParam, defaultBoxParams, shapeNames, faceNames, yappConstants, notify } from "./yappState.js?v=7";
 
 const C = yappConstants;
 
@@ -17,6 +17,20 @@ function numberRow(label, value, onChange, step = 0.1, min = undefined) {
   if (min !== undefined) input.min = min;
   input.value = value;
   input.addEventListener("input", () => onChange(parseFloat(input.value) || 0));
+  row.append(lab, input);
+  return row;
+}
+
+// Free text input row.
+function textRow(label, value, onChange) {
+  const row = document.createElement("div");
+  row.className = "param-row";
+  const lab = document.createElement("label");
+  lab.textContent = label;
+  const input = document.createElement("input");
+  input.type = "text";
+  input.value = value;
+  input.addEventListener("input", () => onChange(input.value));
   row.append(lab, input);
   return row;
 }
@@ -169,10 +183,203 @@ function notifyState() {
   notify();
 }
 
-// Placeholder page for an array that is not editable yet (see issue #150).
-export function buildArrayPlaceholder(container, title) {
-  container.innerHTML = "<h2>" + title + "</h2><p>This array is not editable yet. Implementation is tracked in <a href=\"https://github.com/mrWheel/YAPP_Box/issues/150\" target=\"_blank\" rel=\"noopener\">issue #150</a>.</p>";
+// Generic editor for a feature array (issue #150).
+// fields: [{ label, index, type: "number" | "select" | "text", options }]
+// makeItem: function returning a default element for the array.
+export function buildFeatureEditor(container, arrayName, title, fields, makeItem) {
+  const div = document.createElement("div");
+  div.className = "array-editor";
+  const h3 = document.createElement("h3");
+  h3.textContent = title;
+  div.append(h3);
+
+  function renderItem(item, index) {
+    const itemDiv = document.createElement("div");
+    itemDiv.className = "array-item";
+
+    const header = document.createElement("div");
+    header.className = "array-item-header";
+    const span = document.createElement("span");
+    span.textContent = `${title} ${index + 1}`;
+    const remove = document.createElement("button");
+    remove.textContent = "Remove";
+    remove.addEventListener("click", () => {
+      state[arrayName].splice(index, 1);
+      notify();
+      buildFeatureEditor(container, arrayName, title, fields, makeItem);
+    });
+    header.append(span, remove);
+    itemDiv.append(header);
+
+    for (const field of fields) {
+      const set = v => { item[field.index] = v; notify(); };
+      if (field.type === "select") {
+        itemDiv.append(selectRow(field.label, item[field.index], field.options, set));
+      } else if (field.type === "text") {
+        itemDiv.append(textRow(field.label, item[field.index], set));
+      } else {
+        itemDiv.append(numberRow(field.label, item[field.index], set));
+      }
+    }
+    return itemDiv;
+  }
+
+  for (let i = 0; i < state[arrayName].length; i++) {
+    div.append(renderItem(state[arrayName][i], i));
+  }
+
+  const add = document.createElement("button");
+  add.textContent = `Add ${title.toLowerCase()}`;
+  add.className = "btn-add";
+  add.addEventListener("click", () => {
+    state[arrayName].push(makeItem());
+    notify();
+    buildFeatureEditor(container, arrayName, title, fields, makeItem);
+  });
+  div.append(add);
+
+  container.append(div);
 }
+
+// Face/plane options shared by the feature editors.
+const faceOptions = [
+  { value: "left", label: "Left" },
+  { value: "right", label: "Right" },
+  { value: "front", label: "Front" },
+  { value: "back", label: "Back" },
+];
+
+const planeOptions = [...faceOptions,
+  { value: "lid", label: "Lid" },
+  { value: "base", label: "Base" },
+];
+
+const shapeOptions = [
+  { value: "rectangle", label: "yappRectangle" },
+  { value: "circle", label: "yappCircle" },
+  { value: "roundedRect", label: "yappRoundedRect" },
+];
+
+// Field definitions and default elements per feature array. The layouts
+// match the comments in yappState.js and the documented YAPP formats.
+export const featureEditors = [
+  {
+    arrayName: "boxMounts", title: "BoxMounts",
+    fields: [
+      { label: "Position along wall", index: 0, type: "number" },
+      { label: "Screw diameter", index: 1, type: "number" },
+      { label: "Opening addition", index: 2, type: "number" },
+      { label: "Height", index: 3, type: "number" },
+      { label: "Face", index: 4, type: "select", options: faceOptions },
+    ],
+    makeItem: () => [10, 3, 0, 8, "front"],
+  },
+  {
+    arrayName: "lightTubes", title: "LightTubes",
+    fields: [
+      { label: "Position X", index: 0, type: "number" },
+      { label: "Position Y", index: 1, type: "number" },
+      { label: "Tube length", index: 2, type: "number" },
+      { label: "Tube width", index: 3, type: "number" },
+      { label: "Tube wall", index: 4, type: "number" },
+      { label: "Gap above PCB", index: 5, type: "number" },
+      { label: "Type", index: 6, type: "select", options: [
+        { value: "circle", label: "yappCircle" },
+        { value: "rectangle", label: "yappRectangle" },
+      ] },
+    ],
+    makeItem: () => [10, 10, 6, 3, 1.5, 2, "rectangle"],
+  },
+  {
+    arrayName: "pushButtons", title: "PushButtons",
+    fields: [
+      { label: "Position X", index: 0, type: "number" },
+      { label: "Position Y", index: 1, type: "number" },
+      { label: "Cap length", index: 2, type: "number" },
+      { label: "Cap width", index: 3, type: "number" },
+      { label: "Cap radius", index: 4, type: "number" },
+      { label: "Cap above lid", index: 5, type: "number" },
+      { label: "Switch height", index: 6, type: "number" },
+      { label: "Switch travel", index: 7, type: "number" },
+      { label: "Pole diameter", index: 8, type: "number" },
+      { label: "Shape", index: 9, type: "select", options: shapeOptions },
+    ],
+    makeItem: () => [10, 10, 12, 12, 2, 3, 6, 1.2, 0, "rectangle"],
+  },
+  {
+    arrayName: "connectors", title: "Connectors",
+    fields: [
+      { label: "Position X", index: 0, type: "number" },
+      { label: "Position Y", index: 1, type: "number" },
+      { label: "Stand height", index: 2, type: "number" },
+      { label: "Screw diameter", index: 3, type: "number" },
+      { label: "Screw head diameter", index: 4, type: "number" },
+      { label: "Insert diameter", index: 5, type: "number" },
+      { label: "Outside diameter", index: 6, type: "number" },
+    ],
+    makeItem: () => [10, 10, 8, 3, 6, 4, 8],
+  },
+  {
+    arrayName: "pcbStands", title: "PcbStands",
+    fields: [
+      { label: "Position X", index: 0, type: "number" },
+      { label: "Position Y", index: 1, type: "number" },
+      { label: "Height", index: 2, type: "number" },
+      { label: "Diameter", index: 4, type: "number" },
+    ],
+    makeItem: () => [10, 10, 1, 0, 7, 2.4, 0.4],
+  },
+  {
+    arrayName: "labelsPlane", title: "Labels",
+    fields: [
+      { label: "Position X", index: 0, type: "number" },
+      { label: "Position Y/Z", index: 1, type: "number" },
+      { label: "Rotation (deg)", index: 2, type: "number" },
+      { label: "Depth", index: 3, type: "number" },
+      { label: "Plane", index: 4, type: "select", options: planeOptions },
+      { label: "Font", index: 5, type: "text" },
+      { label: "Size", index: 6, type: "number" },
+      { label: "Text", index: 7, type: "text" },
+    ],
+    makeItem: () => [10, 10, 0, 0.6, "front", "Liberation Sans", 6, "Label"],
+  },
+  {
+    arrayName: "ridgeExtLeft", title: "RidgeExtension Left",
+    fields: [
+      { label: "Position", index: 0, type: "number" },
+      { label: "Width", index: 1, type: "number" },
+      { label: "Height", index: 2, type: "number" },
+    ],
+    makeItem: () => [50, 10, 30],
+  },
+  {
+    arrayName: "ridgeExtRight", title: "RidgeExtension Right",
+    fields: [
+      { label: "Position", index: 0, type: "number" },
+      { label: "Width", index: 1, type: "number" },
+      { label: "Height", index: 2, type: "number" },
+    ],
+    makeItem: () => [50, 10, 30],
+  },
+  {
+    arrayName: "ridgeExtFront", title: "RidgeExtension Front",
+    fields: [
+      { label: "Position", index: 0, type: "number" },
+      { label: "Width", index: 1, type: "number" },
+      { label: "Height", index: 2, type: "number" },
+    ],
+    makeItem: () => [50, 10, 30],
+  },
+  {
+    arrayName: "ridgeExtBack", title: "RidgeExtension Back",
+    fields: [
+      { label: "Position", index: 0, type: "number" },
+      { label: "Width", index: 1, type: "number" },
+      { label: "Height", index: 2, type: "number" },
+    ],
+    makeItem: () => [50, 10, 30],
+  },
+];
 
 // Colour palette offered by the colour dropdowns on the Control page.
 const colorPalette = [

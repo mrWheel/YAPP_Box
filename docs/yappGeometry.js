@@ -1,10 +1,10 @@
-// fileVersion: [3] - 12-12-2026 - 22:01
+// fileVersion: [4] - 12-12-2026 - 22:40
 // Simplified 3D geometry builder for the YAPP_Box preview.
 // The box is built as an assembly of opaque slabs (floor, four walls, lid)
 // so faces and contours are clearly visible against the light background.
 
 import * as THREE from "three";
-import { computeShell, getPCB, yappConstants } from "./yappState.js?v=6";
+import { computeShell, getPCB, yappConstants } from "./yappState.js?v=7";
 
 const C = yappConstants;
 
@@ -185,113 +185,179 @@ function addCutoutToFace(group, face, item, p, shell, materials) {
   group.add(mesh);
 }
 
-// Decorative boxMounts: small tabs on outside of walls.
-function addBoxMounts(group, p, shell) {
-  for (const m of stateBoxMounts) {
-    const faces = extractFaces(m);
-    for (const face of faces) {
-      const tab = new THREE.Mesh(
-        new THREE.BoxGeometry(p.wallThickness * 2, p.wallThickness * 2, m[3] || 5),
-        new THREE.MeshStandardMaterial({ color: 0x888888 })
-      );
-      positionMount(tab, face, p, shell);
-      group.add(tab);
+// --- Feature arrays (issue #150) ---
+// Simplified preview representations of the YAPP feature arrays. The element
+// layouts are documented in yappState.js.
+
+// Mounting tabs on the outside of the walls.
+function addBoxMounts(group, p, shell, mounts) {
+  const protrusion = p.wallThickness;
+  const z = p.basePlaneThickness + p.baseWallHeight / 2;
+  for (const m of mounts || []) {
+    const [pos, screwD, openingAdd, height, face] = m;
+    const w = Math.max(screwD + openingAdd, 4);
+    const h = Math.max(height, 2);
+    let geo;
+    let posV;
+    if (face === "front" || face === "back") {
+      geo = new THREE.BoxGeometry(protrusion, w, h);
+      posV = new THREE.Vector3(face === "front" ? shell.shellLength + protrusion / 2 : -protrusion / 2, pos, z);
+    } else {
+      geo = new THREE.BoxGeometry(w, protrusion, h);
+      posV = new THREE.Vector3(pos, face === "left" ? -protrusion / 2 : shell.shellWidth + protrusion / 2, z);
     }
-  }
-}
-
-function extractFaces(item) {
-  return item.filter(v =>
-    v === C.yappLeft || v === C.yappRight || v === C.yappFront || v === C.yappBack
-  ).map(v => {
-    if (v === C.yappLeft) return "left";
-    if (v === C.yappRight) return "right";
-    if (v === C.yappFront) return "front";
-    return "back";
-  });
-}
-
-function positionMount(mesh, face, p, shell) {
-  const seamZ = p.basePlaneThickness + p.baseWallHeight;
-  const h = mesh.geometry.parameters.height / 2;
-  switch (face) {
-    case "front": mesh.position.set(shell.shellLength, shell.shellWidth / 2, seamZ - h); break;
-    case "back":  mesh.position.set(0, shell.shellWidth / 2, seamZ - h); break;
-    case "left":  mesh.position.set(shell.shellLength / 2, 0, seamZ - h); break;
-    case "right": mesh.position.set(shell.shellLength / 2, shell.shellWidth, seamZ - h); break;
-  }
-}
-
-// Light tubes: cylinders through the lid.
-function addLightTubes(group, p, shell) {
-  for (const t of stateLightTubes) {
-    const type = t[6];
-    const d = Math.max(t[2], t[3]) + 2 * t[4];
-    const geo = type === C.yappCircle ?
-      new THREE.CylinderGeometry(d / 2, d / 2, p.lidPlaneThickness + 2, 24) :
-      new THREE.BoxGeometry(t[2] + 2 * t[4], t[3] + 2 * t[4], p.lidPlaneThickness + 2);
-    const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0xffffaa, transparent: true, opacity: 0.6 }));
-    const pcb = getPCB(p, shell);
-    mesh.position.set(pcb.x + t[0], pcb.y + t[1], shell.shellHeight);
-    if (type !== C.yappCircle) mesh.rotation.x = Math.PI / 2;
+    const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x888888 }));
+    mesh.position.copy(posV);
     group.add(mesh);
   }
 }
 
-// Push buttons: cap cylinder/box sticking above lid.
-function addPushButtons(group, p, shell) {
-  for (const b of statePushButtons) {
-    const shape = b[10] || C.yappRectangle;
+// Light tubes: translucent tubes through the lid.
+function addLightTubes(group, p, shell, tubes) {
+  const pcb = getPCB(p, shell);
+  const z = shell.shellHeight - p.lidPlaneThickness / 2;
+  for (const t of tubes || []) {
+    const [posx, posy, len, wid, wall, , type] = t;
     let geo;
-    if (shape === C.yappCircle) {
-      geo = new THREE.CylinderGeometry(b[4], b[4], b[5] || 2, 24);
+    if (type === "circle") {
+      const r = Math.max(len, wid) / 2 + wall;
+      geo = new THREE.CylinderGeometry(r, r, p.lidPlaneThickness + 2, 24);
     } else {
-      geo = new THREE.BoxGeometry(b[2], b[3], b[5] || 2);
+      geo = new THREE.BoxGeometry(len + 2 * wall, wid + 2 * wall, p.lidPlaneThickness + 2);
+    }
+    const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0xffffaa, transparent: true, opacity: 0.6 }));
+    mesh.position.set(pcb.x + posx, pcb.y + posy, z);
+    if (type === "circle") mesh.rotation.x = Math.PI / 2;
+    group.add(mesh);
+  }
+}
+
+// Push buttons: cap sticking above the lid.
+function addPushButtons(group, p, shell, buttons) {
+  const pcb = getPCB(p, shell);
+  for (const b of buttons || []) {
+    const [posx, posy, capL, capW, capR, above, , , , shape] = b;
+    const h = Math.max(above, 1);
+    let geo;
+    if (shape === "circle") {
+      const r = Math.max(capR, capL / 2);
+      geo = new THREE.CylinderGeometry(r, r, h, 24);
+    } else {
+      geo = new THREE.BoxGeometry(capL, capW, h);
     }
     const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x44aa44 }));
-    const pcb = getPCB(p, shell);
-    mesh.position.set(pcb.x + b[0], pcb.y + b[1], shell.shellHeight + (b[5] || 2) / 2);
+    mesh.position.set(pcb.x + posx, pcb.y + posy, shell.shellHeight + h / 2);
+    if (shape === "circle") mesh.rotation.x = Math.PI / 2;
     group.add(mesh);
   }
 }
 
-// Connectors: small cylinders between base and lid.
-function addConnectors(group, p, shell) {
-  for (const c of stateConnectors) {
-    const outD = Math.max(c[6] || 4, (c[5] || 3) * 1.5 + 0.2);
-    const geo = new THREE.CylinderGeometry(outD / 2, outD / 2, c[2] || 5, 20);
-    const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0xcc8833 }));
-    const pcb = getPCB(p, shell);
-    mesh.position.set(pcb.x + c[0], pcb.y + c[1], p.basePlaneThickness + (c[2] || 5) / 2);
-    group.add(mesh);
-  }
-}
-
-// PCB stands: small cylinders at PCB corners.
-function addPcbStands(group, p, shell) {
+// Connectors: cylinders standing on the base plane.
+function addConnectors(group, p, shell, connectors) {
   const pcb = getPCB(p, shell);
-  const positions = [
-    [0, 0], [p.pcbLength, 0], [0, p.pcbWidth], [p.pcbLength, p.pcbWidth]
-  ];
-  for (const [x, y] of positions) {
-    const geo = new THREE.CylinderGeometry(p.standoffDiameter / 2, p.standoffDiameter / 2, p.standoffHeight, 16);
-    const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x666666 }));
-    mesh.position.set(pcb.x + x, pcb.y + y, p.basePlaneThickness + p.standoffHeight / 2);
+  for (const c of connectors || []) {
+    const [posx, posy, standH, , , , outD] = c;
+    const h = Math.max(standH, 1);
+    const r = Math.max(outD, 2) / 2;
+    const geo = new THREE.CylinderGeometry(r, r, h, 20);
+    const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0xcc8833 }));
+    mesh.position.set(pcb.x + posx, pcb.y + posy, p.basePlaneThickness + h / 2);
+    mesh.rotation.x = Math.PI / 2;
     group.add(mesh);
   }
 }
 
-// Placeholder arrays; real data will come from state via main.js.
-let stateBoxMounts = [];
-let stateLightTubes = [];
-let statePushButtons = [];
-let stateConnectors = [];
+// PCB stands: cylinders on the base plane holding the PCB up.
+function addPcbStands(group, p, shell, stands) {
+  const pcb = getPCB(p, shell);
+  for (const s of stands || []) {
+    const [posx, posy, height, , diameter] = s;
+    const h = Math.max(height || p.standoffHeight, 0.5);
+    const r = Math.max(diameter || p.standoffDiameter, 1) / 2;
+    const geo = new THREE.CylinderGeometry(r, r, h, 16);
+    const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x666666 }));
+    mesh.position.set(pcb.x + posx, pcb.y + posy, p.basePlaneThickness + h / 2);
+    mesh.rotation.x = Math.PI / 2;
+    group.add(mesh);
+  }
+}
 
-export function setFeatureState(boxMounts, lightTubes, pushButtons, connectors) {
-  stateBoxMounts = boxMounts;
-  stateLightTubes = lightTubes;
-  statePushButtons = pushButtons;
-  stateConnectors = connectors;
+// Labels: text drawn on a canvas texture, placed on the selected plane.
+// Negative depth = raised (drawn proud of the surface), positive = flush.
+function addLabels(group, p, shell, labels) {
+  for (const l of labels || []) {
+    const [posA, posB, rotation, depth, plane, font, size, text] = l;
+    if (!text) continue;
+    const canvas = document.createElement("canvas");
+    canvas.width = 256;
+    canvas.height = 128;
+    const ctx = canvas.getContext("2d");
+    ctx.font = `bold ${Math.max(Math.round(size * 8), 16)}px ${font || "sans-serif"}`;
+    ctx.fillStyle = "#22304a";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(text, 128, 64);
+    const w = Math.max(text.length * size * 0.6, size * 2);
+    const h = size * 1.5;
+    const mesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(w, h),
+      new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(canvas), transparent: true, side: THREE.DoubleSide })
+    );
+
+    const out = depth < 0 ? 0.3 : 0.05;
+    const normal = new THREE.Vector3();
+    const pos = new THREE.Vector3();
+    if (plane === "lid" || plane === "base") {
+      pos.set(posA, posB, plane === "lid" ? shell.shellHeight + out : -out);
+      if (plane === "base") mesh.rotation.x = Math.PI;
+    } else {
+      // Vertical faces: first in-plane coordinate is the horizontal axis.
+      normal.set(plane === "front" ? 1 : plane === "back" ? -1 : 0,
+                 plane === "left" ? -1 : plane === "right" ? 1 : 0, 0);
+      if (plane === "front" || plane === "back") {
+        pos.set(plane === "front" ? shell.shellLength + out : -out, posA, posB);
+      } else {
+        pos.set(posA, plane === "left" ? -out : shell.shellWidth + out, posB);
+      }
+      mesh.up.set(0, 0, 1);
+      mesh.position.copy(pos);
+      mesh.lookAt(pos.clone().add(normal));
+      mesh.rotateZ((rotation || 0) * Math.PI / 180);
+      group.add(mesh);
+      continue;
+    }
+    mesh.position.copy(pos);
+    group.add(mesh);
+  }
+}
+
+// Ridge extensions: a rib on the outside of the wall marking the relocated
+// seam on that face (simplified preview).
+function addRidgeExtensions(group, p, shell, arrays) {
+  const seamZ = p.basePlaneThickness + p.baseWallHeight;
+  const protrusion = p.wallThickness * 0.6;
+  for (const [face, list] of arrays) {
+    for (const r of list || []) {
+      const [pos, width, height] = r;
+      const z0 = Math.min(seamZ, height);
+      const z1 = Math.max(seamZ, height);
+      const h = Math.max(z1 - z0, 1);
+      const w = Math.max(width, 2);
+      const mid = (z0 + z1) / 2;
+      let geo;
+      let posV;
+      if (face === "front" || face === "back") {
+        geo = new THREE.BoxGeometry(protrusion, w, h);
+        posV = new THREE.Vector3(face === "front" ? shell.shellLength + protrusion / 2 : -protrusion / 2, pos, mid);
+      } else {
+        geo = new THREE.BoxGeometry(w, protrusion, h);
+        posV = new THREE.Vector3(pos, face === "left" ? -protrusion / 2 : shell.shellWidth + protrusion / 2, mid);
+      }
+      const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x777d85 }));
+      mesh.position.copy(posV);
+      group.add(mesh);
+    }
+  }
 }
 
 // Small text sprite used for axis tick and axis letter labels.
@@ -399,9 +465,16 @@ export function buildBoxPreview(state, options = {}) {
         addCutoutToFace(baseGroup, face, item, p, shell, materials);
       }
     }
-    addPcbStands(baseGroup, p, shell);
-    addConnectors(baseGroup, p, shell);
-    addBoxMounts(baseGroup, p, shell);
+    addPcbStands(baseGroup, p, shell, state.pcbStands);
+    addConnectors(baseGroup, p, shell, state.connectors);
+    addBoxMounts(baseGroup, p, shell, state.boxMounts);
+    addRidgeExtensions(baseGroup, p, shell, [
+      ["left", state.ridgeExtLeft],
+      ["right", state.ridgeExtRight],
+      ["front", state.ridgeExtFront],
+      ["back", state.ridgeExtBack],
+    ]);
+    addLabels(baseGroup, p, shell, (state.labelsPlane || []).filter(l => l[4] !== "lid"));
     group.add(baseGroup);
   }
 
@@ -411,8 +484,9 @@ export function buildBoxPreview(state, options = {}) {
       if (item[8] === false) continue; // disabled cutout: hide in preview
       addCutoutToFace(lidGroup, "lid", item, p, shell, materials);
     }
-    addLightTubes(lidGroup, p, shell);
-    addPushButtons(lidGroup, p, shell);
+    addLightTubes(lidGroup, p, shell, state.lightTubes);
+    addPushButtons(lidGroup, p, shell, state.pushButtons);
+    addLabels(lidGroup, p, shell, (state.labelsPlane || []).filter(l => l[4] === "lid"));
 
     // Layout: side by side (flipped next to the base, outside-up like the
     // base sits on the ground) or lid on top with onLidGap.

@@ -1,13 +1,13 @@
-// fileVersion: [3] - 12-12-2026 - 22:01
+// fileVersion: [4] - 12-12-2026 - 22:40
 // Main entry point: sets up Three.js viewport, page navigation and forms.
 
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 // Nested imports carry the same ?v= cache-busting version as index.html so
 // deployments always reach the browser (issue #157).
-import { state, subscribe, computeShell } from "./yappState.js?v=6";
-import { buildBoxPreview, setFeatureState } from "./yappGeometry.js?v=6";
-import { buildBoxPage, buildCutoutEditor, buildArrayPlaceholder, buildControlPage } from "./yappForms.js?v=6";
+import { state, subscribe, computeShell } from "./yappState.js?v=7";
+import { buildBoxPreview } from "./yappGeometry.js?v=7";
+import { buildBoxPage, buildCutoutEditor, buildControlPage, buildFeatureEditor, featureEditors } from "./yappForms.js?v=7";
 
 // --- Three.js setup ---
 const container = document.getElementById("canvasContainer");
@@ -81,8 +81,6 @@ function updatePreview() {
   grid = new THREE.GridHelper(gridSize, gridSize / 10, 0xb0b6c0, 0xd8dce2);
   grid.rotation.x = Math.PI / 2;
   scene.add(grid);
-
-  setFeatureState(state.boxMounts, state.lightTubes, state.pushButtons, state.connectors);
 
   boxGroup = buildBoxPreview(state, {
     wireframe: document.getElementById("chkWireframe").checked,
@@ -180,17 +178,40 @@ cutoutFaces.forEach(([arr], index) => {
 cutoutsContainer.append(faceNav, faceContent);
 showCutoutFace(0);
 
-// Placeholder tabs for arrays that are not editable yet (see issue #150).
-for (const [pageId, title] of [
-  ["page-boxmounts", "BoxMounts"],
-  ["page-lighttubes", "LightTubes"],
-  ["page-pushbuttons", "PushButtons"],
-  ["page-connectors", "Connectors"],
-  ["page-pcbstands", "PcbStands"],
-  ["page-labels", "Labels"],
-  ["page-ridgeextensions", "RidgeExtensions"],
-]) {
-  buildArrayPlaceholder(document.getElementById(pageId), title);
+// Feature pages: one editor per array (issue #150). The four ridge
+// extension arrays share the RidgeExtensions page.
+const featurePages = {
+  boxMounts: "page-boxmounts",
+  lightTubes: "page-lighttubes",
+  pushButtons: "page-pushbuttons",
+  connectors: "page-connectors",
+  pcbStands: "page-pcbstands",
+  labelsPlane: "page-labels",
+  ridgeExtLeft: "page-ridgeextensions",
+  ridgeExtRight: "page-ridgeextensions",
+  ridgeExtFront: "page-ridgeextensions",
+  ridgeExtBack: "page-ridgeextensions",
+};
+const featurePageTitles = {
+  "page-boxmounts": "BoxMounts",
+  "page-lighttubes": "LightTubes",
+  "page-pushbuttons": "PushButtons",
+  "page-connectors": "Connectors",
+  "page-pcbstands": "PcbStands",
+  "page-labels": "Labels",
+  "page-ridgeextensions": "RidgeExtensions",
+};
+for (const [pageId, title] of Object.entries(featurePageTitles)) {
+  document.getElementById(pageId).innerHTML = "<h2>" + title + "</h2>";
+}
+for (const editor of featureEditors) {
+  buildFeatureEditor(
+    document.getElementById(featurePages[editor.arrayName]),
+    editor.arrayName,
+    editor.title,
+    editor.fields,
+    editor.makeItem
+  );
 }
 
 buildControlPage(document.getElementById("page-control"));

@@ -1,4 +1,4 @@
-// fileVersion: [2] - 12-12-2026 - 22:01
+// fileVersion: [3] - 12-12-2026 - 22:40
 // Central state for the YAPP_Box interactive manual.
 // Mirrors the parameter names and defaults of YAPP_Template_v3.scad.
 
@@ -98,6 +98,19 @@ export function getPCB(p, shell) {
 }
 
 // Reactive state object with a simple subscriber mechanism.
+//
+// Feature array element layouts (simplified versions of the documented
+// YAPP_Template_v3.scad formats; named parameters are stored as plain
+// extra fields because the manual is JS-only):
+//   boxMounts:    [pos, screwDiameter, openingAddition, height, face]
+//   lightTubes:   [posx, posy, tubeLength, tubeWidth, tubeWall, gapAbovePcb, type]
+//   pushButtons:  [posx, posy, capLength, capWidth, capRadius, capAboveLid,
+//                  switchHeight, switchTravel, poleDiameter, shape]
+//   connectors:   [posx, posy, standHeight, screwDiameter, screwHeadDiameter,
+//                  insertDiameter, outsideDiameter]
+//   pcbStands:    [posx, posy, height, gap, diameter, pinDiameter, holeSlack]
+//   labelsPlane:  [posx, posyOrZ, rotation, depth, plane, font, size, text]
+//   ridgeExt*:    [pos, width, height]
 export const state = {
   box: { ...defaultBoxParams },
   cutoutsFront: [],
@@ -112,7 +125,10 @@ export const state = {
   connectors: [],
   pcbStands: [],
   labelsPlane: [],
-  ridgeExtensions: [],
+  ridgeExtLeft: [],
+  ridgeExtRight: [],
+  ridgeExtFront: [],
+  ridgeExtBack: [],
 };
 
 const listeners = new Set();

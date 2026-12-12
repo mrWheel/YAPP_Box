@@ -325,6 +325,7 @@ export function buildBoxPreview(state, options = {}) {
     const baseGroup = buildBase(p, shell, materials);
     for (const face of ["front", "back", "left", "right", "base"]) {
       for (const item of state["cutouts" + face.charAt(0).toUpperCase() + face.slice(1)] || []) {
+        if (item[8] === false) continue; // disabled cutout: hide in preview
         addCutoutToFace(baseGroup, face, item, p, shell, materials);
       }
     }
@@ -337,6 +338,7 @@ export function buildBoxPreview(state, options = {}) {
   if (options.showLid !== false) {
     const lidGroup = buildLid(p, shell, materials);
     for (const item of state.cutoutsLid || []) {
+      if (item[8] === false) continue; // disabled cutout: hide in preview
       addCutoutToFace(lidGroup, "lid", item, p, shell, materials);
     }
     addLightTubes(lidGroup, p, shell);

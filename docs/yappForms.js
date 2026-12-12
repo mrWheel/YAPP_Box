@@ -92,7 +92,7 @@ export function buildBoxPage(container) {
 }
 
 // Generic array editor for cutout arrays.
-// Each item: [posX, posY, width, length, radius, shape, depth, angle]
+// Each item: [posX, posY, width, length, radius, shape, depth, angle, enabled]
 export function buildCutoutEditor(container, arrayName, title) {
   const div = document.createElement("div");
   div.className = "array-editor";
@@ -102,12 +102,28 @@ export function buildCutoutEditor(container, arrayName, title) {
 
   function renderItem(item, index) {
     const itemDiv = document.createElement("div");
-    itemDiv.className = "array-item";
+    itemDiv.className = "array-item" + (item[8] === false ? " disabled" : "");
 
     const header = document.createElement("div");
     header.className = "array-item-header";
     const span = document.createElement("span");
     span.textContent = `Cutout ${index + 1}`;
+
+    // Enable/disable checkbox: disabled cutouts are hidden in the preview.
+    const enableLabel = document.createElement("label");
+    enableLabel.style.display = "flex";
+    enableLabel.style.gap = "4px";
+    enableLabel.style.alignItems = "center";
+    const enableChk = document.createElement("input");
+    enableChk.type = "checkbox";
+    enableChk.checked = item[8] !== false;
+    enableChk.addEventListener("change", () => {
+      item[8] = enableChk.checked;
+      itemDiv.classList.toggle("disabled", !enableChk.checked);
+      notifyState();
+    });
+    enableLabel.append(enableChk, document.createTextNode("Enable"));
+
     const remove = document.createElement("button");
     remove.textContent = "Remove";
     remove.addEventListener("click", () => {
@@ -115,7 +131,7 @@ export function buildCutoutEditor(container, arrayName, title) {
       import("./yappState.js").then(m => m.notify());
       buildCutoutEditor(container, arrayName, title);
     });
-    header.append(span, remove);
+    header.append(span, enableLabel, remove);
     itemDiv.append(header);
 
     itemDiv.append(numberRow("Position X", item[0], v => { item[0] = v; notifyState(); }));
@@ -140,7 +156,7 @@ export function buildCutoutEditor(container, arrayName, title) {
   add.textContent = "Add cutout";
   add.className = "btn-add";
   add.addEventListener("click", () => {
-    state[arrayName].push([10, 10, 10, 10, 0, C.yappRectangle, 0, 0]);
+    state[arrayName].push([10, 10, 10, 10, 0, C.yappRectangle, 0, 0, true]);
     import("./yappState.js").then(m => m.notify());
     buildCutoutEditor(container, arrayName, title);
   });
@@ -153,9 +169,9 @@ function notifyState() {
   import("./yappState.js").then(m => m.notify());
 }
 
-// Placeholder for future feature pages.
-export function buildFeaturesPage(container) {
-  container.innerHTML = "<h2>3. Features</h2><p>Box mounts, light tubes, push buttons, connectors, PCB stands, labels and ridge extensions will appear here.</p>";
+// Placeholder page for an array that is not editable yet (see issue #150).
+export function buildArrayPlaceholder(container, title) {
+  container.innerHTML = "<h2>" + title + "</h2><p>This array is not editable yet. Implementation is tracked in <a href=\"https://github.com/mrWheel/YAPP_Box/issues/150\" target=\"_blank\" rel=\"noopener\">issue #150</a>.</p>";
 }
 
 // Control page: preview layout and display options.

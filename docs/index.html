@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>YAPP_Box Interactive Manual</title>
-<link rel="stylesheet" href="style.css?v=2">
+<link rel="stylesheet" href="style.css?v=3">
 <script type="importmap">
 {
   "imports": {
@@ -16,20 +16,21 @@
 </head>
 <body>
 <div id="app">
-  <aside id="sidebar">
-    <h1>YAPP_Box<br><small>Interactive Manual</small></h1>
+  <header id="tabBar">
+    <span id="appTitle">YAPP_Box</span>
     <nav id="pageNav"></nav>
-    <div id="sidebarFooter">
-      <p>Preview is simplified. For the full generator see the
-      <a href="https://github.com/mrWheel/YAPP_Box" target="_blank" rel="noopener">repository</a>.</p>
-    </div>
-  </aside>
+  </header>
   <main id="content">
     <section id="page-box" class="page"></section>
     <section id="page-cutouts" class="page hidden"></section>
-    <section id="page-features" class="page hidden"></section>
+    <section id="page-boxmounts" class="page hidden"></section>
+    <section id="page-lighttubes" class="page hidden"></section>
+    <section id="page-pushbuttons" class="page hidden"></section>
+    <section id="page-connectors" class="page hidden"></section>
+    <section id="page-pcbstands" class="page hidden"></section>
+    <section id="page-labels" class="page hidden"></section>
+    <section id="page-ridgeextensions" class="page hidden"></section>
     <section id="page-control" class="page hidden"></section>
-    <section id="page-array-editors" class="page hidden"></section>
   </main>
   <aside id="viewport">
     <div id="viewportControls">
@@ -42,6 +43,6 @@
     <div id="canvasContainer"></div>
   </aside>
 </div>
-<script type="module" src="main.js?v=2"></script>
+<script type="module" src="main.js?v=3"></script>
 </body>
 </html>

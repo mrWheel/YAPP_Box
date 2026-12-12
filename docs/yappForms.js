@@ -1,7 +1,7 @@
-// fileVersion: [3] - 12-12-2026 - 22:40
+// fileVersion: [4] - 12-12-2026 - 23:08
 // Form builders for the interactive manual pages.
 
-import { state, updateBoxParam, defaultBoxParams, shapeNames, faceNames, yappConstants, notify } from "./yappState.js?v=7";
+import { state, updateBoxParam, defaultBoxParams, shapeNames, faceNames, yappConstants, notify } from "./yappState.js?v=8";
 
 const C = yappConstants;
 
@@ -260,6 +260,18 @@ const shapeOptions = [
   { value: "roundedRect", label: "yappRoundedRect" },
 ];
 
+// Corner placement options for the pcbStands and connectors arrays
+// (issue #162), mirroring the generator's n(c) option set. "none" is
+// the prime origin (same placement as yappBackLeft).
+const cornerOptions = [
+  { value: "none", label: "yappBackLeft (default)" },
+  { value: "allCorners", label: "yappAllCorners" },
+  { value: "frontLeft", label: "yappFrontLeft" },
+  { value: "frontRight", label: "yappFrontRight" },
+  { value: "backLeft", label: "yappBackLeft" },
+  { value: "backRight", label: "yappBackRight" },
+];
+
 // Field definitions and default elements per feature array. The layouts
 // match the comments in yappState.js and the documented YAPP formats.
 export const featureEditors = [
@@ -316,8 +328,9 @@ export const featureEditors = [
       { label: "Screw head diameter", index: 4, type: "number" },
       { label: "Insert diameter", index: 5, type: "number" },
       { label: "Outside diameter", index: 6, type: "number" },
+      { label: "Corner", index: 7, type: "select", options: cornerOptions },
     ],
-    makeItem: () => [10, 10, 8, 3, 6, 4, 8],
+    makeItem: () => [10, 10, 8, 3, 6, 4, 8, "none"],
   },
   {
     arrayName: "pcbStands", title: "PcbStands",
@@ -326,8 +339,9 @@ export const featureEditors = [
       { label: "Position Y", index: 1, type: "number" },
       { label: "Height", index: 2, type: "number" },
       { label: "Diameter", index: 4, type: "number" },
+      { label: "Corner", index: 7, type: "select", options: cornerOptions },
     ],
-    makeItem: () => [10, 10, 1, 0, 7, 2.4, 0.4],
+    makeItem: () => [10, 10, 1, 0, 7, 2.4, 0.4, "none"],
   },
   {
     arrayName: "labelsPlane", title: "Labels",

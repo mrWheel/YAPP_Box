@@ -1,10 +1,10 @@
-// fileVersion: [4] - 12-12-2026 - 22:40
+// fileVersion: [5] - 12-12-2026 - 23:08
 // Simplified 3D geometry builder for the YAPP_Box preview.
 // The box is built as an assembly of opaque slabs (floor, four walls, lid)
 // so faces and contours are clearly visible against the light background.
 
 import * as THREE from "three";
-import { computeShell, getPCB, yappConstants } from "./yappState.js?v=7";
+import { computeShell, getPCB, yappConstants } from "./yappState.js?v=8";
 
 const C = yappConstants;
 
@@ -252,18 +252,38 @@ function addPushButtons(group, p, shell, buttons) {
   }
 }
 
+// Corner placements for the pcbStands and connectors arrays (issue #162),
+// mirroring the generator: yappBackLeft is the prime origin, yappFrontLeft
+// mirrors X, yappFrontRight mirrors both axes, yappBackRight mirrors Y and
+// yappAllCorners places the item at all four corners. The mirrored
+// coordinates are relative to the PCB, the generator's default coordinate
+// system for both arrays.
+function cornerPositions(p, posx, posy, corner) {
+  const x2 = p.pcbLength - posx;
+  const y2 = p.pcbWidth - posy;
+  switch (corner) {
+    case "allCorners": return [[posx, posy], [x2, posy], [x2, y2], [posx, y2]];
+    case "frontLeft": return [[x2, posy]];
+    case "frontRight": return [[x2, y2]];
+    case "backRight": return [[posx, y2]];
+    default: return [[posx, posy]]; // none / yappBackLeft
+  }
+}
+
 // Connectors: cylinders standing on the base plane.
 function addConnectors(group, p, shell, connectors) {
   const pcb = getPCB(p, shell);
   for (const c of connectors || []) {
-    const [posx, posy, standH, , , , outD] = c;
+    const [posx, posy, standH, , , , outD, corner] = c;
     const h = Math.max(standH, 1);
     const r = Math.max(outD, 2) / 2;
-    const geo = new THREE.CylinderGeometry(r, r, h, 20);
-    const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0xcc8833 }));
-    mesh.position.set(pcb.x + posx, pcb.y + posy, p.basePlaneThickness + h / 2);
-    mesh.rotation.x = Math.PI / 2;
-    group.add(mesh);
+    for (const [x, y] of cornerPositions(p, posx, posy, corner)) {
+      const geo = new THREE.CylinderGeometry(r, r, h, 20);
+      const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0xcc8833 }));
+      mesh.position.set(pcb.x + x, pcb.y + y, p.basePlaneThickness + h / 2);
+      mesh.rotation.x = Math.PI / 2;
+      group.add(mesh);
+    }
   }
 }
 
@@ -271,14 +291,16 @@ function addConnectors(group, p, shell, connectors) {
 function addPcbStands(group, p, shell, stands) {
   const pcb = getPCB(p, shell);
   for (const s of stands || []) {
-    const [posx, posy, height, , diameter] = s;
+    const [posx, posy, height, , diameter, , , corner] = s;
     const h = Math.max(height || p.standoffHeight, 0.5);
     const r = Math.max(diameter || p.standoffDiameter, 1) / 2;
-    const geo = new THREE.CylinderGeometry(r, r, h, 16);
-    const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x666666 }));
-    mesh.position.set(pcb.x + posx, pcb.y + posy, p.basePlaneThickness + h / 2);
-    mesh.rotation.x = Math.PI / 2;
-    group.add(mesh);
+    for (const [x, y] of cornerPositions(p, posx, posy, corner)) {
+      const geo = new THREE.CylinderGeometry(r, r, h, 16);
+      const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x666666 }));
+      mesh.position.set(pcb.x + x, pcb.y + y, p.basePlaneThickness + h / 2);
+      mesh.rotation.x = Math.PI / 2;
+      group.add(mesh);
+    }
   }
 }
 

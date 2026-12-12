@@ -3,9 +3,11 @@
 
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { state, subscribe, computeShell } from "./yappState.js";
-import { buildBoxPreview, setFeatureState } from "./yappGeometry.js";
-import { buildBoxPage, buildCutoutEditor, buildArrayPlaceholder, buildControlPage } from "./yappForms.js";
+// Nested imports carry the same ?v= cache-busting version as index.html so
+// deployments always reach the browser (issue #157).
+import { state, subscribe, computeShell } from "./yappState.js?v=6";
+import { buildBoxPreview, setFeatureState } from "./yappGeometry.js?v=6";
+import { buildBoxPage, buildCutoutEditor, buildArrayPlaceholder, buildControlPage } from "./yappForms.js?v=6";
 
 // --- Three.js setup ---
 const container = document.getElementById("canvasContainer");

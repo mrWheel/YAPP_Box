@@ -4,7 +4,7 @@
 // so faces and contours are clearly visible against the light background.
 
 import * as THREE from "three";
-import { computeShell, getPCB, yappConstants } from "./yappState.js";
+import { computeShell, getPCB, yappConstants } from "./yappState.js?v=6";
 
 const C = yappConstants;
 

@@ -87,13 +87,39 @@ function buildBase(p, shell, materials) {
   return group;
 }
 
-// Build the lid as a single slab on top.
+// Build the lid: a top slab plus four wall slabs hanging down to the seam,
+// mirroring the base so the closed box looks complete.
 function buildLid(p, shell, materials) {
   const group = new THREE.Group();
+
+  // Top slab
   const lidGeo = new THREE.BoxGeometry(shell.shellLength, shell.shellWidth, p.lidPlaneThickness);
   const lid = new THREE.Mesh(lidGeo, materials.lid);
   lid.position.set(shell.shellLength / 2, shell.shellWidth / 2, shell.shellHeight - p.lidPlaneThickness / 2);
   group.add(lid);
+
+  // Lid walls: from the seam up to the underside of the top slab
+  const wallH = p.lidWallHeight;
+  const wallZ = p.basePlaneThickness + p.baseWallHeight + wallH / 2;
+
+  const frontBackGeo = new THREE.BoxGeometry(p.wallThickness, shell.shellWidth, wallH);
+  const front = new THREE.Mesh(frontBackGeo, materials.lid);
+  front.position.set(shell.shellLength - p.wallThickness / 2, shell.shellWidth / 2, wallZ);
+  group.add(front);
+
+  const back = new THREE.Mesh(frontBackGeo, materials.lid);
+  back.position.set(p.wallThickness / 2, shell.shellWidth / 2, wallZ);
+  group.add(back);
+
+  const leftRightGeo = new THREE.BoxGeometry(shell.shellLength - 2 * p.wallThickness, p.wallThickness, wallH);
+  const left = new THREE.Mesh(leftRightGeo, materials.lid);
+  left.position.set(shell.shellLength / 2, p.wallThickness / 2, wallZ);
+  group.add(left);
+
+  const right = new THREE.Mesh(leftRightGeo, materials.lid);
+  right.position.set(shell.shellLength / 2, shell.shellWidth - p.wallThickness / 2, wallZ);
+  group.add(right);
+
   return group;
 }
 

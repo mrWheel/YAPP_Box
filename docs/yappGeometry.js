@@ -51,14 +51,23 @@ function cutoutShape(item) {
   return s;
 }
 
+// BoxGeometry material index order: [+x, -x, +y, -y, +z, -z].
+// Each helper returns the per-face material array for one wall/slab,
+// with the inside-facing surface in the inner colour.
+function wallFaces(outer, inner, insideIndex) {
+  const arr = [outer, outer, outer, outer, outer, outer];
+  arr[insideIndex] = inner;
+  return arr;
+}
+
 // Build the base as an assembly: floor slab + four wall slabs.
 // Opaque materials so every face is clearly visible.
 function buildBase(p, shell, materials) {
   const group = new THREE.Group();
 
-  // Floor
+  // Floor: inside face is +z (index 4)
   const floorGeo = new THREE.BoxGeometry(shell.shellLength, shell.shellWidth, p.basePlaneThickness);
-  const floor = new THREE.Mesh(floorGeo, materials.wall);
+  const floor = new THREE.Mesh(floorGeo, wallFaces(materials.wallOuter, materials.wallInner, 4));
   floor.position.set(shell.shellLength / 2, shell.shellWidth / 2, p.basePlaneThickness / 2);
   group.add(floor);
 
@@ -67,20 +76,22 @@ function buildBase(p, shell, materials) {
   const wallZ = p.basePlaneThickness + wallH / 2;
 
   const frontBackGeo = new THREE.BoxGeometry(p.wallThickness, shell.shellWidth, wallH);
-  const front = new THREE.Mesh(frontBackGeo, materials.wall);
+  // Front wall: inside face is -x (index 1); back wall: inside face is +x (index 0)
+  const front = new THREE.Mesh(frontBackGeo, wallFaces(materials.wallOuter, materials.wallInner, 1));
   front.position.set(shell.shellLength - p.wallThickness / 2, shell.shellWidth / 2, wallZ);
   group.add(front);
 
-  const back = new THREE.Mesh(frontBackGeo, materials.wall);
+  const back = new THREE.Mesh(frontBackGeo, wallFaces(materials.wallOuter, materials.wallInner, 0));
   back.position.set(p.wallThickness / 2, shell.shellWidth / 2, wallZ);
   group.add(back);
 
   const leftRightGeo = new THREE.BoxGeometry(shell.shellLength - 2 * p.wallThickness, p.wallThickness, wallH);
-  const left = new THREE.Mesh(leftRightGeo, materials.wall);
+  // Left wall: inside face is +y (index 2); right wall: inside face is -y (index 3)
+  const left = new THREE.Mesh(leftRightGeo, wallFaces(materials.wallOuter, materials.wallInner, 2));
   left.position.set(shell.shellLength / 2, p.wallThickness / 2, wallZ);
   group.add(left);
 
-  const right = new THREE.Mesh(leftRightGeo, materials.wall);
+  const right = new THREE.Mesh(leftRightGeo, wallFaces(materials.wallOuter, materials.wallInner, 3));
   right.position.set(shell.shellLength / 2, shell.shellWidth - p.wallThickness / 2, wallZ);
   group.add(right);
 
@@ -92,9 +103,9 @@ function buildBase(p, shell, materials) {
 function buildLid(p, shell, materials) {
   const group = new THREE.Group();
 
-  // Top slab
+  // Top slab: outside face is +z (index 4), inside face is -z (index 5)
   const lidGeo = new THREE.BoxGeometry(shell.shellLength, shell.shellWidth, p.lidPlaneThickness);
-  const lid = new THREE.Mesh(lidGeo, materials.lid);
+  const lid = new THREE.Mesh(lidGeo, wallFaces(materials.lidOuter, materials.lidInner, 5));
   lid.position.set(shell.shellLength / 2, shell.shellWidth / 2, shell.shellHeight - p.lidPlaneThickness / 2);
   group.add(lid);
 
@@ -103,20 +114,20 @@ function buildLid(p, shell, materials) {
   const wallZ = p.basePlaneThickness + p.baseWallHeight + wallH / 2;
 
   const frontBackGeo = new THREE.BoxGeometry(p.wallThickness, shell.shellWidth, wallH);
-  const front = new THREE.Mesh(frontBackGeo, materials.lid);
+  const front = new THREE.Mesh(frontBackGeo, wallFaces(materials.lidOuter, materials.lidInner, 1));
   front.position.set(shell.shellLength - p.wallThickness / 2, shell.shellWidth / 2, wallZ);
   group.add(front);
 
-  const back = new THREE.Mesh(frontBackGeo, materials.lid);
+  const back = new THREE.Mesh(frontBackGeo, wallFaces(materials.lidOuter, materials.lidInner, 0));
   back.position.set(p.wallThickness / 2, shell.shellWidth / 2, wallZ);
   group.add(back);
 
   const leftRightGeo = new THREE.BoxGeometry(shell.shellLength - 2 * p.wallThickness, p.wallThickness, wallH);
-  const left = new THREE.Mesh(leftRightGeo, materials.lid);
+  const left = new THREE.Mesh(leftRightGeo, wallFaces(materials.lidOuter, materials.lidInner, 2));
   left.position.set(shell.shellLength / 2, p.wallThickness / 2, wallZ);
   group.add(left);
 
-  const right = new THREE.Mesh(leftRightGeo, materials.lid);
+  const right = new THREE.Mesh(leftRightGeo, wallFaces(materials.lidOuter, materials.lidInner, 3));
   right.position.set(shell.shellLength / 2, shell.shellWidth - p.wallThickness / 2, wallZ);
   group.add(right);
 
@@ -289,19 +300,21 @@ export function buildBoxPreview(state, options = {}) {
   const shell = computeShell(p);
   const group = new THREE.Group();
 
+  // Outside and inside colours: the inside-facing surfaces of walls,
+  // base and lid get a distinctly different colour.
+  const wireColor = options.wireframe ? 0x3d7bfd : null;
+  const mkMat = (color) => new THREE.MeshStandardMaterial({
+    color: wireColor || color,
+    wireframe: options.wireframe || false,
+    transparent: true,
+    opacity: options.wireframe ? 1 : 0.9,
+  });
+
   const materials = {
-    wall: new THREE.MeshStandardMaterial({
-      color: options.wireframe ? 0x3d7bfd : 0xc8cdd4,
-      wireframe: options.wireframe || false,
-      transparent: true,
-      opacity: options.wireframe ? 1 : 0.9,
-    }),
-    lid: new THREE.MeshStandardMaterial({
-      color: options.wireframe ? 0x3d7bfd : 0xaeb4bc,
-      wireframe: options.wireframe || false,
-      transparent: true,
-      opacity: options.wireframe ? 1 : 0.9,
-    }),
+    wallOuter: mkMat(0xc8cdd4),
+    wallInner: mkMat(0x7f96b5),
+    lidOuter: mkMat(0xaeb4bc),
+    lidInner: mkMat(0x6f87a8),
     cut: new THREE.MeshStandardMaterial({
       color: 0x44506a,
       wireframe: options.wireframe || false,
@@ -329,10 +342,14 @@ export function buildBoxPreview(state, options = {}) {
     addLightTubes(lidGroup, p, shell);
     addPushButtons(lidGroup, p, shell);
 
-    // Layout: side by side (mirrored next to the base) or lid on top with onLidGap.
+    // Layout: side by side (flipped next to the base, outside-up like the
+    // base sits on the ground) or lid on top with onLidGap.
     if (p.showSideBySide) {
+      // Rotate 180 degrees about X, then place the flipped lid beside the
+      // base so its outer top surface lies in the same plane (z = 0) as the
+      // base bottom.
       lidGroup.rotation.x = Math.PI;
-      lidGroup.position.y = 2 * shell.shellWidth + 20;
+      lidGroup.position.set(0, shell.shellWidth + 20, shell.shellHeight);
     } else {
       lidGroup.position.z = p.onLidGap;
     }

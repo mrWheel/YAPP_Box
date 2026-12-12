@@ -79,28 +79,6 @@ export function buildBoxPage(container) {
 
   container.append(fs);
 
-  // Preview layout options
-  const layoutFs = document.createElement("fieldset");
-  layoutFs.className = "fieldset";
-  const layoutLegend = document.createElement("legend");
-  layoutLegend.textContent = "Preview layout";
-  layoutFs.append(layoutLegend);
-
-  const sideBySideRow = document.createElement("div");
-  sideBySideRow.className = "param-row";
-  const sideBySideLab = document.createElement("label");
-  sideBySideLab.textContent = "Show side by side";
-  const sideBySideChk = document.createElement("input");
-  sideBySideChk.type = "checkbox";
-  sideBySideChk.checked = state.box.showSideBySide;
-  sideBySideChk.addEventListener("change", () => updateBoxParam("showSideBySide", sideBySideChk.checked));
-  sideBySideRow.append(sideBySideLab, sideBySideChk);
-  layoutFs.append(sideBySideRow);
-
-  layoutFs.append(numberRow("On-lid gap", state.box.onLidGap, v => updateBoxParam("onLidGap", v)));
-
-  container.append(layoutFs);
-
   const reset = document.createElement("button");
   reset.textContent = "Reset to defaults";
   reset.className = "btn-add";
@@ -178,4 +156,31 @@ function notifyState() {
 // Placeholder for future feature pages.
 export function buildFeaturesPage(container) {
   container.innerHTML = "<h2>3. Features</h2><p>Box mounts, light tubes, push buttons, connectors, PCB stands, labels and ridge extensions will appear here.</p>";
+}
+
+// Control page: preview layout and display options.
+// New options can be added here as more settings become available.
+export function buildControlPage(container) {
+  container.innerHTML = "<h2>4. Control</h2><p>Preview layout and display options.</p>";
+
+  const fs = document.createElement("fieldset");
+  fs.className = "fieldset";
+  const legend = document.createElement("legend");
+  legend.textContent = "Preview layout";
+  fs.append(legend);
+
+  const sideBySideRow = document.createElement("div");
+  sideBySideRow.className = "param-row";
+  const sideBySideLab = document.createElement("label");
+  sideBySideLab.textContent = "Show side by side";
+  const sideBySideChk = document.createElement("input");
+  sideBySideChk.type = "checkbox";
+  sideBySideChk.checked = state.box.showSideBySide;
+  sideBySideChk.addEventListener("change", () => updateBoxParam("showSideBySide", sideBySideChk.checked));
+  sideBySideRow.append(sideBySideLab, sideBySideChk);
+  fs.append(sideBySideRow);
+
+  fs.append(numberRow("On-lid gap", state.box.onLidGap, v => updateBoxParam("onLidGap", v)));
+
+  container.append(fs);
 }

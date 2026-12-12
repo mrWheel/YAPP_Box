@@ -5,7 +5,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { state, subscribe, computeShell } from "./yappState.js";
 import { buildBoxPreview, setFeatureState } from "./yappGeometry.js";
-import { buildBoxPage, buildCutoutEditor, buildFeaturesPage } from "./yappForms.js";
+import { buildBoxPage, buildCutoutEditor, buildFeaturesPage, buildControlPage } from "./yappForms.js";
 
 // --- Three.js setup ---
 const container = document.getElementById("canvasContainer");
@@ -88,6 +88,7 @@ const pages = [
   { id: "page-box", label: "1. Box dimensions" },
   { id: "page-cutouts", label: "2. Cutouts" },
   { id: "page-features", label: "3. Features" },
+  { id: "page-control", label: "4. Control" },
 ];
 
 const nav = document.getElementById("pageNav");
@@ -125,6 +126,7 @@ for (const [arr, title] of faces) {
 }
 
 buildFeaturesPage(document.getElementById("page-features"));
+buildControlPage(document.getElementById("page-control"));
 
 // --- Viewport controls ---
 document.getElementById("btnResetView").addEventListener("click", updatePreview);

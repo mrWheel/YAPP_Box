@@ -66,11 +66,14 @@ function updatePreview() {
   });
   scene.add(boxGroup);
 
-  // Fit camera to box
+  // Fit camera to box (or to base + lid when shown side by side)
   const shell = computeShell(state.box);
-  const center = new THREE.Vector3(shell.shellLength / 2, shell.shellWidth / 2, shell.shellHeight / 2);
+  const sideBySide = state.box.showSideBySide;
+  const centerY = sideBySide ? shell.shellWidth + 10 : shell.shellWidth / 2;
+  const center = new THREE.Vector3(shell.shellLength / 2, centerY, shell.shellHeight / 2);
   if (controls) controls.target.copy(center);
-  const dist = Math.max(shell.shellLength, shell.shellWidth, shell.shellHeight) * 2.2;
+  const spanY = sideBySide ? 2 * shell.shellWidth + 20 : shell.shellWidth;
+  const dist = Math.max(shell.shellLength, spanY, shell.shellHeight) * 2.2;
   camera.position.set(center.x + dist, center.y - dist, center.z + dist * 0.8);
   camera.updateProjectionMatrix();
 }

@@ -1,7 +1,7 @@
 // fileVersion: [2] - 12-12-2026 - 22:01
 // Form builders for the interactive manual pages.
 
-import { state, updateBoxParam, defaultBoxParams, shapeNames, faceNames, yappConstants } from "./yappState.js";
+import { state, updateBoxParam, defaultBoxParams, shapeNames, faceNames, yappConstants, notify } from "./yappState.js?v=6";
 
 const C = yappConstants;
 
@@ -86,7 +86,7 @@ export function buildBoxPage(container) {
     state.box = { ...defaultBoxParams };
     buildBoxPage(container);
     // trigger re-render
-    import("./yappState.js").then(m => m.notify());
+    notify();
   });
   container.append(reset);
 }
@@ -128,7 +128,7 @@ export function buildCutoutEditor(container, arrayName, title) {
     remove.textContent = "Remove";
     remove.addEventListener("click", () => {
       state[arrayName].splice(index, 1);
-      import("./yappState.js").then(m => m.notify());
+      notify();
       buildCutoutEditor(container, arrayName, title);
     });
     header.append(span, enableLabel, remove);
@@ -157,7 +157,7 @@ export function buildCutoutEditor(container, arrayName, title) {
   add.className = "btn-add";
   add.addEventListener("click", () => {
     state[arrayName].push([10, 10, 10, 10, 0, C.yappRectangle, 0, 0, true]);
-    import("./yappState.js").then(m => m.notify());
+    notify();
     buildCutoutEditor(container, arrayName, title);
   });
   div.append(add);
@@ -166,7 +166,7 @@ export function buildCutoutEditor(container, arrayName, title) {
 }
 
 function notifyState() {
-  import("./yappState.js").then(m => m.notify());
+  notify();
 }
 
 // Placeholder page for an array that is not editable yet (see issue #150).

@@ -125,7 +125,7 @@ function buildLid(p, shell, materials) {
 
 // Place a cutout marker on a face. Cutouts are drawn as thin dark slabs
 // slightly proud of the wall surface so they are clearly visible.
-function addCutoutToFace(group, face, item, p, shell) {
+function addCutoutToFace(group, face, item, p, shell, materials) {
   const shape = cutoutShape(item);
   const geo = new THREE.ExtrudeGeometry(shape, { depth: 0.3, bevelEnabled: false, curveSegments: 16 });
   // Center the shape on its own centroid for predictable placement.
@@ -312,7 +312,7 @@ export function buildBoxPreview(state, options = {}) {
     const baseGroup = buildBase(p, shell, materials);
     for (const face of ["front", "back", "left", "right", "base"]) {
       for (const item of state["cutouts" + face.charAt(0).toUpperCase() + face.slice(1)] || []) {
-        addCutoutToFace(baseGroup, face, item, p, shell);
+        addCutoutToFace(baseGroup, face, item, p, shell, materials);
       }
     }
     addPcbStands(baseGroup, p, shell);
@@ -324,7 +324,7 @@ export function buildBoxPreview(state, options = {}) {
   if (options.showLid !== false) {
     const lidGroup = buildLid(p, shell, materials);
     for (const item of state.cutoutsLid || []) {
-      addCutoutToFace(lidGroup, "lid", item, p, shell);
+      addCutoutToFace(lidGroup, "lid", item, p, shell, materials);
     }
     addLightTubes(lidGroup, p, shell);
     addPushButtons(lidGroup, p, shell);

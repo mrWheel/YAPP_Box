@@ -1,4 +1,4 @@
-/* fileVersion: [3] - 12-12-2026 - 20:30 */
+/* fileVersion: [4] - 12-12-2026 - 20:54 */
 * { box-sizing: border-box; }
 
 body {
@@ -138,6 +138,30 @@ body {
   background: #3d7bfd;
   color: #fff;
   cursor: pointer;
+}
+
+/* Sub-tab bar inside a page (one tab per face on the Cutouts page) */
+.sub-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 16px;
+}
+
+.sub-nav button {
+  padding: 6px 12px;
+  background: #e4e7ec;
+  color: #333;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.sub-nav button.active {
+  background: #3d7bfd;
+  color: #fff;
 }
 
 /* Array editor styles */

@@ -1,4 +1,4 @@
-// fileVersion: [1] - 12-12-2026 - 15:30
+// fileVersion: [2] - 12-12-2026 - 20:54
 // Main entry point: sets up Three.js viewport, page navigation and forms.
 
 import * as THREE from "three";
@@ -52,7 +52,12 @@ function updatePreview() {
     scene.remove(boxGroup);
     boxGroup.traverse(obj => {
       if (obj.geometry) obj.geometry.dispose();
-      if (obj.material) obj.material.dispose();
+      // Meshes can carry an array of materials (multi-material walls);
+      // dispose every entry so no TypeError leaves the scene empty.
+      const materials = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (const material of materials) {
+        if (material) material.dispose();
+      }
     });
   }
 
@@ -120,9 +125,11 @@ function showPage(id) {
 // --- Build pages ---
 buildBoxPage(document.getElementById("page-box"));
 
+// Cutouts page: one sub-tab per face, so only the selected face's
+// cutout editor is shown (issue #153).
 const cutoutsContainer = document.getElementById("page-cutouts");
-cutoutsContainer.innerHTML = "<h2>Cutouts</h2><p>Add cutouts to each face of the box. Use the Enable checkbox to activate or hide a cutout.</p>";
-const faces = [
+cutoutsContainer.innerHTML = "<h2>Cutouts</h2><p>Select the face to edit its cutouts. Use the Enable checkbox to activate or hide a cutout.</p>";
+const cutoutFaces = [
   ["cutoutsFront", "Front face"],
   ["cutoutsBack", "Back face"],
   ["cutoutsLeft", "Left face"],
@@ -130,9 +137,28 @@ const faces = [
   ["cutoutsBase", "Base"],
   ["cutoutsLid", "Lid"],
 ];
-for (const [arr, title] of faces) {
-  buildCutoutEditor(cutoutsContainer, arr, title);
+
+const faceNav = document.createElement("div");
+faceNav.className = "sub-nav";
+const faceContent = document.createElement("div");
+
+function showCutoutFace(index) {
+  for (let i = 0; i < faceNav.children.length; i++) {
+    faceNav.children[i].classList.toggle("active", i === index);
+  }
+  faceContent.innerHTML = "";
+  buildCutoutEditor(faceContent, cutoutFaces[index][0], cutoutFaces[index][1]);
 }
+
+cutoutFaces.forEach(([arr], index) => {
+  const btn = document.createElement("button");
+  btn.textContent = arr;
+  btn.addEventListener("click", () => showCutoutFace(index));
+  faceNav.append(btn);
+});
+
+cutoutsContainer.append(faceNav, faceContent);
+showCutoutFace(0);
 
 // Placeholder tabs for arrays that are not editable yet (see issue #150).
 for (const [pageId, title] of [

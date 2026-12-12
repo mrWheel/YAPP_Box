@@ -28,6 +28,9 @@ const controls = renderer ? new OrbitControls(camera, renderer.domElement) : nul
 if (controls) {
   controls.enableDamping = true;
   controls.dampingFactor = 0.08;
+  // Generous zoom limits so the user can always zoom out enough to see everything.
+  controls.minDistance = 10;
+  controls.maxDistance = 5000;
 }
 
 // Lighting

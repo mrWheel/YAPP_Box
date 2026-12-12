@@ -5,7 +5,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { state, subscribe, computeShell } from "./yappState.js";
 import { buildBoxPreview, setFeatureState } from "./yappGeometry.js";
-import { buildBoxPage, buildCutoutEditor, buildFeaturesPage, buildControlPage } from "./yappForms.js";
+import { buildBoxPage, buildCutoutEditor, buildArrayPlaceholder, buildControlPage } from "./yappForms.js";
 
 // --- Three.js setup ---
 const container = document.getElementById("canvasContainer");
@@ -86,12 +86,18 @@ function animate() {
 }
 animate();
 
-// --- Page navigation ---
+// --- Page navigation (one tab per array) ---
 const pages = [
-  { id: "page-box", label: "1. Box dimensions" },
-  { id: "page-cutouts", label: "2. Cutouts" },
-  { id: "page-features", label: "3. Features" },
-  { id: "page-control", label: "4. Control" },
+  { id: "page-box", label: "Box" },
+  { id: "page-cutouts", label: "Cutouts" },
+  { id: "page-boxmounts", label: "BoxMounts" },
+  { id: "page-lighttubes", label: "LightTubes" },
+  { id: "page-pushbuttons", label: "PushButtons" },
+  { id: "page-connectors", label: "Connectors" },
+  { id: "page-pcbstands", label: "PcbStands" },
+  { id: "page-labels", label: "Labels" },
+  { id: "page-ridgeextensions", label: "RidgeExtensions" },
+  { id: "page-control", label: "Control" },
 ];
 
 const nav = document.getElementById("pageNav");
@@ -115,7 +121,7 @@ function showPage(id) {
 buildBoxPage(document.getElementById("page-box"));
 
 const cutoutsContainer = document.getElementById("page-cutouts");
-cutoutsContainer.innerHTML = "<h2>2. Cutouts</h2><p>Add cutouts to each face of the box.</p>";
+cutoutsContainer.innerHTML = "<h2>Cutouts</h2><p>Add cutouts to each face of the box. Use the Enable checkbox to activate or hide a cutout.</p>";
 const faces = [
   ["cutoutsFront", "Front face"],
   ["cutoutsBack", "Back face"],
@@ -128,7 +134,19 @@ for (const [arr, title] of faces) {
   buildCutoutEditor(cutoutsContainer, arr, title);
 }
 
-buildFeaturesPage(document.getElementById("page-features"));
+// Placeholder tabs for arrays that are not editable yet (see issue #150).
+for (const [pageId, title] of [
+  ["page-boxmounts", "BoxMounts"],
+  ["page-lighttubes", "LightTubes"],
+  ["page-pushbuttons", "PushButtons"],
+  ["page-connectors", "Connectors"],
+  ["page-pcbstands", "PcbStands"],
+  ["page-labels", "Labels"],
+  ["page-ridgeextensions", "RidgeExtensions"],
+]) {
+  buildArrayPlaceholder(document.getElementById(pageId), title);
+}
+
 buildControlPage(document.getElementById("page-control"));
 
 // --- Viewport controls ---

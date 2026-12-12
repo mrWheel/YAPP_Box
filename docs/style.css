@@ -1,4 +1,4 @@
-/* fileVersion: [1] - 12-12-2026 - 15:30 */
+/* fileVersion: [3] - 12-12-2026 - 20:30 */
 * { box-sizing: border-box; }
 
 body {
@@ -9,58 +9,54 @@ body {
   background: #f4f5f7;
 }
 
+/* Tab bar across the top */
 #app {
   display: grid;
-  grid-template-columns: 260px 1fr 1fr;
+  grid-template-rows: auto 1fr;
+  grid-template-columns: 340px 1fr;
   height: 100vh;
 }
 
-#sidebar {
+#tabBar {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 16px;
   background: #1e2430;
+  padding: 8px 16px;
+  overflow-x: auto;
+}
+
+#appTitle {
   color: #e6e6e6;
-  padding: 16px;
-  overflow-y: auto;
+  font-weight: 700;
+  font-size: 16px;
+  white-space: nowrap;
 }
 
-#sidebar h1 {
-  font-size: 20px;
-  margin: 0 0 20px;
-}
-
-#sidebar h1 small {
-  font-size: 13px;
-  color: #9aa4b5;
-  font-weight: normal;
+#pageNav {
+  display: flex;
+  gap: 4px;
 }
 
 #pageNav button {
-  display: block;
-  width: 100%;
-  text-align: left;
-  margin-bottom: 6px;
-  padding: 10px 12px;
+  padding: 8px 14px;
   background: #2a3242;
-  color: #e6e6e6;
+  color: #cdd3dd;
   border: none;
-  border-radius: 6px;
+  border-radius: 6px 6px 0 0;
   cursor: pointer;
-  font-size: 14px;
+  font-size: 13px;
+  white-space: nowrap;
 }
 
 #pageNav button.active {
   background: #3d7bfd;
+  color: #fff;
 }
-
-#sidebarFooter {
-  margin-top: 24px;
-  font-size: 12px;
-  color: #9aa4b5;
-}
-
-#sidebarFooter a { color: #7fb0ff; }
 
 #content {
-  padding: 24px;
+  padding: 20px;
   overflow-y: auto;
   background: #fff;
 }
@@ -83,7 +79,7 @@ body {
 
 .param-row {
   display: grid;
-  grid-template-columns: 200px 1fr;
+  grid-template-columns: 160px 1fr;
   align-items: center;
   gap: 8px;
   margin-bottom: 8px;
@@ -157,6 +153,10 @@ body {
   background: #fafbfc;
 }
 
+.array-item.disabled {
+  opacity: 0.55;
+}
+
 .array-item-header {
   display: flex;
   justify-content: space-between;
@@ -183,14 +183,14 @@ body {
 }
 
 .array-item .param-row {
-  grid-template-columns: 160px 1fr;
+  grid-template-columns: 130px 1fr;
   margin-bottom: 6px;
 }
 
-@media (max-width: 1100px) {
+@media (max-width: 900px) {
   #app {
-    grid-template-columns: 220px 1fr;
-    grid-template-rows: 1fr 1fr;
+    grid-template-columns: 1fr;
+    grid-template-rows: auto auto 1fr;
   }
-  #viewport { grid-column: 1 / -1; }
+  #content { max-height: 40vh; }
 }

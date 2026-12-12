@@ -419,9 +419,11 @@ export function buildBoxPreview(state, options = {}) {
     if (p.showSideBySide) {
       // Rotate 180 degrees about X, then place the flipped lid beside the
       // base so its outer top surface lies in the same plane (z = 0) as the
-      // base bottom.
+      // base bottom. The rotation mirrors Y, so the position must offset by
+      // two widths plus the gap for the lid to sit next to (not over) the
+      // base: it then spans y = shellWidth + 20 .. 2 * shellWidth + 20.
       lidGroup.rotation.x = Math.PI;
-      lidGroup.position.set(0, shell.shellWidth + 20, shell.shellHeight);
+      lidGroup.position.set(0, 2 * shell.shellWidth + 20, shell.shellHeight);
     } else {
       lidGroup.position.z = p.onLidGap;
     }

@@ -1,4 +1,4 @@
-// fileVersion: [2] - 12-12-2026 - 20:54
+// fileVersion: [3] - 12-12-2026 - 22:01
 // Main entry point: sets up Three.js viewport, page navigation and forms.
 
 import * as THREE from "three";
@@ -13,6 +13,9 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(0xf4f5f7);
 
 const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 2000);
+// The box geometry is z-up (XY plane is the bottom); make the camera agree
+// so the grid and the box bottom both read as "flat on the ground".
+camera.up.set(0, 0, 1);
 
 let renderer = null;
 try {
@@ -39,9 +42,9 @@ const dir = new THREE.DirectionalLight(0xffffff, 0.8);
 dir.position.set(100, 150, 200);
 scene.add(dir);
 
-// Grid helper
-const grid = new THREE.GridHelper(400, 40, 0xb0b6c0, 0xd8dce2);
-scene.add(grid);
+// Grid helper, rebuilt in updatePreview() so it matches the box size and
+// lies in the XY plane (z = 0), under the flat-lying base.
+let grid = null;
 
 let boxGroup = null;
 
@@ -56,10 +59,26 @@ function updatePreview() {
       // dispose every entry so no TypeError leaves the scene empty.
       const materials = Array.isArray(obj.material) ? obj.material : [obj.material];
       for (const material of materials) {
-        if (material) material.dispose();
+        if (!material) continue;
+        if (material.map) material.map.dispose(); // axis label sprites
+        material.dispose();
       }
     });
   }
+
+  const shell = computeShell(state.box);
+
+  // Rebuild the grid: GridHelper lies in the XZ plane by default; rotate it
+  // into the XY plane so it sits at z = 0, under the flat-lying box.
+  if (grid) {
+    scene.remove(grid);
+    grid.geometry.dispose();
+    grid.material.dispose();
+  }
+  const gridSize = Math.ceil((Math.max(shell.shellLength, shell.shellWidth) + 100) / 10) * 10;
+  grid = new THREE.GridHelper(gridSize, gridSize / 10, 0xb0b6c0, 0xd8dce2);
+  grid.rotation.x = Math.PI / 2;
+  scene.add(grid);
 
   setFeatureState(state.boxMounts, state.lightTubes, state.pushButtons, state.connectors);
 
@@ -72,7 +91,6 @@ function updatePreview() {
   scene.add(boxGroup);
 
   // Fit camera to box (or to base + lid when shown side by side)
-  const shell = computeShell(state.box);
   const sideBySide = state.box.showSideBySide;
   const centerY = sideBySide ? shell.shellWidth + 10 : shell.shellWidth / 2;
   const center = new THREE.Vector3(shell.shellLength / 2, centerY, shell.shellHeight / 2);

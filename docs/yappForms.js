@@ -1,4 +1,4 @@
-// fileVersion: [1] - 12-12-2026 - 15:30
+// fileVersion: [2] - 12-12-2026 - 22:01
 // Form builders for the interactive manual pages.
 
 import { state, updateBoxParam, defaultBoxParams, shapeNames, faceNames, yappConstants } from "./yappState.js";
@@ -174,6 +174,18 @@ export function buildArrayPlaceholder(container, title) {
   container.innerHTML = "<h2>" + title + "</h2><p>This array is not editable yet. Implementation is tracked in <a href=\"https://github.com/mrWheel/YAPP_Box/issues/150\" target=\"_blank\" rel=\"noopener\">issue #150</a>.</p>";
 }
 
+// Colour palette offered by the colour dropdowns on the Control page.
+const colorPalette = [
+  ["Light gray", "#c8cdd4"],
+  ["Blue", "#4f81c7"],
+  ["Green", "#58a55c"],
+  ["Red", "#c75450"],
+  ["Orange", "#d78b3a"],
+  ["Purple", "#8b5cc7"],
+  ["Teal", "#3aa0a0"],
+  ["Yellow", "#d7c33a"],
+];
+
 // Control page: preview layout and display options.
 // New options can be added here as more settings become available.
 export function buildControlPage(container) {
@@ -199,4 +211,19 @@ export function buildControlPage(container) {
   fs.append(numberRow("On-lid gap", state.box.onLidGap, v => updateBoxParam("onLidGap", v)));
 
   container.append(fs);
+
+  // Box colours: outer and inner surfaces of the preview.
+  const colorFs = document.createElement("fieldset");
+  colorFs.className = "fieldset";
+  const colorLegend = document.createElement("legend");
+  colorLegend.textContent = "Box colours";
+  colorFs.append(colorLegend);
+
+  const colorOptions = colorPalette.map(([label, value]) => ({ value, label }));
+  colorFs.append(selectRow("Outer colour", state.box.outerColor, colorOptions,
+    v => updateBoxParam("outerColor", v)));
+  colorFs.append(selectRow("Inner colour", state.box.innerColor, colorOptions,
+    v => updateBoxParam("innerColor", v)));
+
+  container.append(colorFs);
 }

@@ -1,4 +1,4 @@
-// fileVersion: [2] - 12-12-2026 - 19:45
+// fileVersion: [3] - 12-12-2026 - 22:01
 // Simplified 3D geometry builder for the YAPP_Box preview.
 // The box is built as an assembly of opaque slabs (floor, four walls, lid)
 // so faces and contours are clearly visible against the light background.
@@ -294,27 +294,97 @@ export function setFeatureState(boxMounts, lightTubes, pushButtons, connectors) 
   stateConnectors = connectors;
 }
 
+// Small text sprite used for axis tick and axis letter labels.
+function makeTextSprite(text) {
+  const canvas = document.createElement("canvas");
+  canvas.width = 128;
+  canvas.height = 64;
+  const ctx = canvas.getContext("2d");
+  ctx.font = "bold 44px sans-serif";
+  ctx.fillStyle = "#333333";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(text, 64, 32);
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: new THREE.CanvasTexture(canvas),
+    depthTest: false,
+  }));
+  sprite.scale.set(10, 5, 1);
+  return sprite;
+}
+
+// Axis rulers anchored at the box origin corner (0, 0, 0): a coloured line
+// per axis with tick marks every 10 mm and numeric labels every 50 mm.
+function buildAxisRulers(shell) {
+  const group = new THREE.Group();
+  const axes = [
+    { dir: new THREE.Vector3(1, 0, 0), len: shell.shellLength, color: 0xcc3333, letter: "X", tickDir: new THREE.Vector3(0, 1, 0) },
+    { dir: new THREE.Vector3(0, 1, 0), len: shell.shellWidth, color: 0x2f8f3f, letter: "Y", tickDir: new THREE.Vector3(1, 0, 0) },
+    { dir: new THREE.Vector3(0, 0, 1), len: shell.shellHeight, color: 0x3355cc, letter: "Z", tickDir: new THREE.Vector3(-1, 0, 0) },
+  ];
+
+  for (const axis of axes) {
+    const lineMat = new THREE.LineBasicMaterial({ color: axis.color });
+
+    // Main axis line, extended slightly past the box dimension.
+    group.add(new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(0, 0, 0),
+        axis.dir.clone().multiplyScalar(axis.len + 6),
+      ]),
+      lineMat
+    ));
+
+    // Tick marks every 10 mm; numeric labels every 50 mm.
+    const tickPts = [];
+    for (let v = 0; v <= axis.len; v += 10) {
+      const half = v % 50 === 0 ? 3 : 1.5;
+      const p = axis.dir.clone().multiplyScalar(v);
+      tickPts.push(
+        p.clone().addScaledVector(axis.tickDir, -half),
+        p.clone().addScaledVector(axis.tickDir, half)
+      );
+      if (v > 0 && v % 50 === 0) {
+        const label = makeTextSprite(String(v));
+        label.position.copy(p).addScaledVector(axis.tickDir, -8);
+        group.add(label);
+      }
+    }
+    group.add(new THREE.LineSegments(
+      new THREE.BufferGeometry().setFromPoints(tickPts),
+      lineMat
+    ));
+
+    // Axis letter at the end of the line.
+    const letter = makeTextSprite(axis.letter);
+    letter.position.copy(axis.dir.clone().multiplyScalar(axis.len + 12));
+    group.add(letter);
+  }
+
+  return group;
+}
+
 // Main build function: returns a THREE.Group with the whole box preview.
 export function buildBoxPreview(state, options = {}) {
   const p = state.box;
   const shell = computeShell(p);
   const group = new THREE.Group();
 
-  // Outside and inside colours: the inside-facing surfaces of walls,
-  // base and lid get a distinctly different colour.
+  // Outside and inside colours come from the state (Control page);
+  // the inside-facing surfaces of walls, base and lid get the inner colour.
   const wireColor = options.wireframe ? 0x3d7bfd : null;
+  const outerColor = p.outerColor || "#c8cdd4";
+  const innerColor = p.innerColor || "#4f81c7";
   const mkMat = (color) => new THREE.MeshStandardMaterial({
     color: wireColor || color,
     wireframe: options.wireframe || false,
-    transparent: true,
-    opacity: options.wireframe ? 1 : 0.9,
   });
 
   const materials = {
-    wallOuter: mkMat(0xc8cdd4),
-    wallInner: mkMat(0x7f96b5),
-    lidOuter: mkMat(0xaeb4bc),
-    lidInner: mkMat(0x6f87a8),
+    wallOuter: mkMat(outerColor),
+    wallInner: mkMat(innerColor),
+    lidOuter: mkMat(outerColor),
+    lidInner: mkMat(innerColor),
     cut: new THREE.MeshStandardMaterial({
       color: 0x44506a,
       wireframe: options.wireframe || false,
@@ -366,6 +436,9 @@ export function buildBoxPreview(state, options = {}) {
     pcbMesh.position.set(pcb.x + p.pcbLength / 2, pcb.y + p.pcbWidth / 2, pcb.z - p.pcbThickness / 2);
     group.add(pcbMesh);
   }
+
+  // Axis rulers at the origin corner, independent of the part checkboxes.
+  group.add(buildAxisRulers(shell));
 
   return group;
 }

@@ -1,0 +1,145 @@
+// fileVersion: [1] - 12-12-2026 - 15:30
+// Main entry point: sets up Three.js viewport, page navigation and forms.
+
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { state, subscribe, computeShell } from "./yappState.js";
+import { buildBoxPreview, setFeatureState } from "./yappGeometry.js";
+import { buildBoxPage, buildCutoutEditor, buildFeaturesPage } from "./yappForms.js";
+
+// --- Three.js setup ---
+const container = document.getElementById("canvasContainer");
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x10141b);
+
+const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 2000);
+
+let renderer = null;
+try {
+  renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setSize(container.clientWidth, container.clientHeight);
+  renderer.setPixelRatio(window.devicePixelRatio);
+  container.append(renderer.domElement);
+} catch (e) {
+  container.innerHTML = "<p style='color:#e6e6e6;padding:20px'>WebGL is not available in this browser. The 3D preview is disabled, but the parameter forms still work.</p>";
+}
+
+const controls = renderer ? new OrbitControls(camera, renderer.domElement) : null;
+if (controls) {
+  controls.enableDamping = true;
+  controls.dampingFactor = 0.08;
+}
+
+// Lighting
+scene.add(new THREE.AmbientLight(0xffffff, 0.6));
+const dir = new THREE.DirectionalLight(0xffffff, 0.8);
+dir.position.set(100, 150, 200);
+scene.add(dir);
+
+// Grid helper
+const grid = new THREE.GridHelper(400, 40, 0x333a48, 0x222834);
+scene.add(grid);
+
+let boxGroup = null;
+
+function updatePreview() {
+  if (!renderer) return;
+
+  if (boxGroup) {
+    scene.remove(boxGroup);
+    boxGroup.traverse(obj => {
+      if (obj.geometry) obj.geometry.dispose();
+      if (obj.material) obj.material.dispose();
+    });
+  }
+
+  setFeatureState(state.boxMounts, state.lightTubes, state.pushButtons, state.connectors);
+
+  boxGroup = buildBoxPreview(state, {
+    wireframe: document.getElementById("chkWireframe").checked,
+    showLid: document.getElementById("chkLid").checked,
+    showBase: document.getElementById("chkBase").checked,
+    showPcb: document.getElementById("chkPcb").checked,
+  });
+  scene.add(boxGroup);
+
+  // Fit camera to box
+  const shell = computeShell(state.box);
+  const center = new THREE.Vector3(shell.shellLength / 2, shell.shellWidth / 2, shell.shellHeight / 2);
+  if (controls) controls.target.copy(center);
+  const dist = Math.max(shell.shellLength, shell.shellWidth, shell.shellHeight) * 2.2;
+  camera.position.set(center.x + dist, center.y - dist, center.z + dist * 0.8);
+  camera.updateProjectionMatrix();
+}
+
+function animate() {
+  if (!renderer) return;
+  requestAnimationFrame(animate);
+  if (controls) controls.update();
+  renderer.render(scene, camera);
+}
+animate();
+
+// --- Page navigation ---
+const pages = [
+  { id: "page-box", label: "1. Box dimensions" },
+  { id: "page-cutouts", label: "2. Cutouts" },
+  { id: "page-features", label: "3. Features" },
+];
+
+const nav = document.getElementById("pageNav");
+for (const page of pages) {
+  const btn = document.createElement("button");
+  btn.textContent = page.label;
+  btn.addEventListener("click", () => showPage(page.id));
+  nav.append(btn);
+}
+
+function showPage(id) {
+  for (const page of pages) {
+    document.getElementById(page.id).classList.toggle("hidden", page.id !== id);
+  }
+  for (const btn of nav.children) {
+    btn.classList.toggle("active", btn.textContent === pages.find(p => p.id === id).label);
+  }
+}
+
+// --- Build pages ---
+buildBoxPage(document.getElementById("page-box"));
+
+const cutoutsContainer = document.getElementById("page-cutouts");
+cutoutsContainer.innerHTML = "<h2>2. Cutouts</h2><p>Add cutouts to each face of the box.</p>";
+const faces = [
+  ["cutoutsFront", "Front face"],
+  ["cutoutsBack", "Back face"],
+  ["cutoutsLeft", "Left face"],
+  ["cutoutsRight", "Right face"],
+  ["cutoutsBase", "Base"],
+  ["cutoutsLid", "Lid"],
+];
+for (const [arr, title] of faces) {
+  buildCutoutEditor(cutoutsContainer, arr, title);
+}
+
+buildFeaturesPage(document.getElementById("page-features"));
+
+// --- Viewport controls ---
+document.getElementById("btnResetView").addEventListener("click", updatePreview);
+for (const id of ["chkWireframe", "chkLid", "chkBase", "chkPcb"]) {
+  document.getElementById(id).addEventListener("change", updatePreview);
+}
+
+// --- Reactivity ---
+subscribe(updatePreview);
+
+// --- Resize ---
+window.addEventListener("resize", () => {
+  if (!renderer) return;
+  camera.aspect = container.clientWidth / container.clientHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(container.clientWidth, container.clientHeight);
+});
+
+// Initial render
+showPage("page-box");
+updatePreview();

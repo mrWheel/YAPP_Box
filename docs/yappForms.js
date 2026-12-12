@@ -1,0 +1,159 @@
+// fileVersion: [1] - 12-12-2026 - 15:30
+// Form builders for the interactive manual pages.
+
+import { state, updateBoxParam, defaultBoxParams, shapeNames, faceNames, yappConstants } from "./yappState.js";
+
+const C = yappConstants;
+
+// Simple numeric input row.
+function numberRow(label, value, onChange, step = 0.1, min = undefined) {
+  const row = document.createElement("div");
+  row.className = "param-row";
+  const lab = document.createElement("label");
+  lab.textContent = label;
+  const input = document.createElement("input");
+  input.type = "number";
+  input.step = step;
+  if (min !== undefined) input.min = min;
+  input.value = value;
+  input.addEventListener("input", () => onChange(parseFloat(input.value) || 0));
+  row.append(lab, input);
+  return row;
+}
+
+// Select row.
+function selectRow(label, value, options, onChange) {
+  const row = document.createElement("div");
+  row.className = "param-row";
+  const lab = document.createElement("label");
+  lab.textContent = label;
+  const sel = document.createElement("select");
+  for (const opt of options) {
+    const o = document.createElement("option");
+    o.value = opt.value;
+    o.textContent = opt.label;
+    if (opt.value === value) o.selected = true;
+    sel.append(o);
+  }
+  sel.addEventListener("change", () => onChange(sel.value));
+  row.append(lab, sel);
+  return row;
+}
+
+// Box dimensions page.
+export function buildBoxPage(container) {
+  container.innerHTML = "<h2>1. Box dimensions</h2><p>Define the standard box. All arrays below use this box as their starting point.</p>";
+
+  const fields = [
+    ["pcbLength", "PCB length (X)"],
+    ["pcbWidth", "PCB width (Y)"],
+    ["pcbThickness", "PCB thickness"],
+    ["standoffHeight", "Standoff height"],
+    ["standoffDiameter", "Standoff diameter"],
+    ["standoffPinDiameter", "Standoff pin diameter"],
+    ["standoffHoleSlack", "Standoff hole slack"],
+    ["paddingFront", "Padding front"],
+    ["paddingBack", "Padding back"],
+    ["paddingRight", "Padding right"],
+    ["paddingLeft", "Padding left"],
+    ["wallThickness", "Wall thickness"],
+    ["basePlaneThickness", "Base plane thickness"],
+    ["lidPlaneThickness", "Lid plane thickness"],
+    ["baseWallHeight", "Base wall height"],
+    ["lidWallHeight", "Lid wall height"],
+    ["ridgeHeight", "Ridge height"],
+    ["ridgeSlack", "Ridge slack"],
+    ["ridgeGap", "Ridge gap"],
+    ["roundRadius", "Corner radius"],
+  ];
+
+  const fs = document.createElement("fieldset");
+  fs.className = "fieldset";
+  const legend = document.createElement("legend");
+  legend.textContent = "Box parameters";
+  fs.append(legend);
+
+  for (const [key, label] of fields) {
+    fs.append(numberRow(label, state.box[key], v => updateBoxParam(key, v)));
+  }
+
+  container.append(fs);
+
+  const reset = document.createElement("button");
+  reset.textContent = "Reset to defaults";
+  reset.className = "btn-add";
+  reset.addEventListener("click", () => {
+    state.box = { ...defaultBoxParams };
+    buildBoxPage(container);
+    // trigger re-render
+    import("./yappState.js").then(m => m.notify());
+  });
+  container.append(reset);
+}
+
+// Generic array editor for cutout arrays.
+// Each item: [posX, posY, width, length, radius, shape, depth, angle]
+export function buildCutoutEditor(container, arrayName, title) {
+  const div = document.createElement("div");
+  div.className = "array-editor";
+  const h3 = document.createElement("h3");
+  h3.textContent = title;
+  div.append(h3);
+
+  function renderItem(item, index) {
+    const itemDiv = document.createElement("div");
+    itemDiv.className = "array-item";
+
+    const header = document.createElement("div");
+    header.className = "array-item-header";
+    const span = document.createElement("span");
+    span.textContent = `Cutout ${index + 1}`;
+    const remove = document.createElement("button");
+    remove.textContent = "Remove";
+    remove.addEventListener("click", () => {
+      state[arrayName].splice(index, 1);
+      import("./yappState.js").then(m => m.notify());
+      buildCutoutEditor(container, arrayName, title);
+    });
+    header.append(span, remove);
+    itemDiv.append(header);
+
+    itemDiv.append(numberRow("Position X", item[0], v => { item[0] = v; notifyState(); }));
+    itemDiv.append(numberRow("Position Y", item[1], v => { item[1] = v; notifyState(); }));
+    itemDiv.append(numberRow("Width", item[2], v => { item[2] = v; notifyState(); }));
+    itemDiv.append(numberRow("Length", item[3], v => { item[3] = v; notifyState(); }));
+    itemDiv.append(numberRow("Radius", item[4], v => { item[4] = v; notifyState(); }));
+    itemDiv.append(selectRow("Shape", item[5],
+      shapeNames.map(s => ({ value: C[s], label: s })),
+      v => { item[5] = parseInt(v); notifyState(); }));
+    itemDiv.append(numberRow("Depth", item[6], v => { item[6] = v; notifyState(); }));
+    itemDiv.append(numberRow("Angle (deg)", item[7], v => { item[7] = v; notifyState(); }));
+
+    return itemDiv;
+  }
+
+  for (let i = 0; i < state[arrayName].length; i++) {
+    div.append(renderItem(state[arrayName][i], i));
+  }
+
+  const add = document.createElement("button");
+  add.textContent = "Add cutout";
+  add.className = "btn-add";
+  add.addEventListener("click", () => {
+    state[arrayName].push([10, 10, 10, 10, 0, C.yappRectangle, 0, 0]);
+    import("./yappState.js").then(m => m.notify());
+    buildCutoutEditor(container, arrayName, title);
+  });
+  div.append(add);
+
+  container.append(div);
+}
+
+function notifyState() {
+  import("./yappState.js").then(m => m.notify());
+}
+
+// Placeholder for future feature pages.
+export function buildFeaturesPage(container) {
+  container.innerHTML = "<h2>3. Features</h2><p>Box mounts, light tubes, push buttons, connectors, PCB stands, labels and ridge extensions will appear here.</p>";
+}

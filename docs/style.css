@@ -102,7 +102,7 @@ body {
 
 #viewport {
   position: relative;
-  background: #10141b;
+  background: #f4f5f7;
 }
 
 #canvasContainer {
@@ -117,11 +117,12 @@ body {
   display: flex;
   gap: 12px;
   align-items: center;
-  background: rgba(20, 25, 35, 0.85);
-  color: #e6e6e6;
+  background: rgba(255, 255, 255, 0.9);
+  color: #222;
   padding: 8px 12px;
   border-radius: 8px;
   font-size: 13px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.15);
 }
 
 #viewportControls label {

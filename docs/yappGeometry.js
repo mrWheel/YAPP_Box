@@ -142,9 +142,9 @@ function addCutoutToFace(group, face, item, p, shell, cutMaterial) {
       pos.set(pcb.x + cx, pcb.y + cy, -wall / 2);
       rot.set(-Math.PI / 2, 0, 0);
       break;
-    case "lid": // Z = shellHeight plane
+    case "lid": // Z = shellHeight plane; cutout shapes lie in the XY plane, no rotation
       pos.set(pcb.x + cx, pcb.y + cy, shell.shellHeight - wall / 2);
-      rot.set(Math.PI / 2, 0, 0);
+      rot.set(0, 0, 0);
       break;
   }
 
@@ -276,21 +276,21 @@ export function buildBoxPreview(state, options = {}) {
   const group = new THREE.Group();
 
   const shellMat = new THREE.MeshStandardMaterial({
-    color: options.wireframe ? 0x3d7bfd : 0xb0b8c4,
+    color: options.wireframe ? 0x3d7bfd : 0xdde3ea,
     wireframe: options.wireframe || false,
     transparent: true,
-    opacity: options.wireframe ? 1 : 0.35,
+    opacity: options.wireframe ? 1 : 0.55,
     side: THREE.DoubleSide,
   });
   const cavityMat = new THREE.MeshStandardMaterial({
-    color: 0x8892a0,
+    color: 0xc4ccd6,
     wireframe: options.wireframe || false,
     transparent: true,
-    opacity: options.wireframe ? 0.5 : 0.15,
+    opacity: options.wireframe ? 0.5 : 0.3,
     side: THREE.BackSide,
   });
   const cutMat = new THREE.MeshStandardMaterial({
-    color: 0x222831,
+    color: 0x556070,
     wireframe: options.wireframe || false,
     transparent: true,
     opacity: options.wireframe ? 1 : 0.9,
@@ -316,7 +316,7 @@ export function buildBoxPreview(state, options = {}) {
     // Lid is the top portion; for simplicity draw a thin slab at the top.
     const lidGeo = new THREE.BoxGeometry(shell.shellLength, shell.shellWidth, p.lidPlaneThickness);
     const lidMesh = new THREE.Mesh(lidGeo, shellMat.clone());
-    lidMesh.material.opacity = options.wireframe ? 1 : 0.45;
+    lidMesh.material.opacity = options.wireframe ? 1 : 0.65;
     lidMesh.position.set(0, 0, shell.shellHeight - p.lidPlaneThickness);
     lidGroup.add(lidMesh);
     for (const item of state.cutoutsLid || []) {

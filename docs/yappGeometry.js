@@ -328,6 +328,14 @@ export function buildBoxPreview(state, options = {}) {
     }
     addLightTubes(lidGroup, p, shell);
     addPushButtons(lidGroup, p, shell);
+
+    // Layout: side by side (mirrored next to the base) or lid on top with onLidGap.
+    if (p.showSideBySide) {
+      lidGroup.rotation.x = Math.PI;
+      lidGroup.position.y = 2 * shell.shellWidth + 20;
+    } else {
+      lidGroup.position.z = p.onLidGap;
+    }
     group.add(lidGroup);
   }
 

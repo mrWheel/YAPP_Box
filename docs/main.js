@@ -10,7 +10,7 @@ import { buildBoxPage, buildCutoutEditor, buildFeaturesPage } from "./yappForms.
 // --- Three.js setup ---
 const container = document.getElementById("canvasContainer");
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x10141b);
+scene.background = new THREE.Color(0xf4f5f7);
 
 const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 2000);
 
@@ -37,7 +37,7 @@ dir.position.set(100, 150, 200);
 scene.add(dir);
 
 // Grid helper
-const grid = new THREE.GridHelper(400, 40, 0x333a48, 0x222834);
+const grid = new THREE.GridHelper(400, 40, 0xb0b6c0, 0xd8dce2);
 scene.add(grid);
 
 let boxGroup = null;

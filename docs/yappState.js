@@ -1,4 +1,4 @@
-// fileVersion: [6] - 13-12-2026 - 11:02
+// fileVersion: [7] - 13-12-2026 - 11:43
 // Central state for the YAPP_Box interactive manual.
 // Mirrors the parameter names and defaults of YAPP_Template_v3.scad.
 
@@ -47,33 +47,10 @@ export const shapeNames = [
 
 export const faceNames = ["yappLeft", "yappRight", "yappFront", "yappBack"];
 
-// Default box parameters, matching YAPP_Template_v3.scad defaults.
-export const defaultBoxParams = {
-  pcbLength: 150,
-  pcbWidth: 100,
-  pcbThickness: 1.6,
-  standoffHeight: 1.0,
-  standoffDiameter: 7,
-  standoffPinDiameter: 2.4,
-  standoffHoleSlack: 0.4,
-  paddingFront: 2,
-  paddingBack: 2,
-  paddingRight: 2,
-  paddingLeft: 2,
-  wallThickness: 2.0,
-  basePlaneThickness: 1.5,
-  lidPlaneThickness: 1.5,
-  baseWallHeight: 25,
-  lidWallHeight: 23,
-  ridgeHeight: 5.0,
-  ridgeSlack: 0.3,
-  ridgeGap: 0.5,
-  roundRadius: 3.0,
-  showSideBySide: true,
-  onLidGap: 0,
-  outerColor: "#c8cdd4",
-  innerColor: "#4f81c7",
-};
+// Default box parameters live in yappStateDefaults.js so "Reset to defaults"
+// can rebuild a fresh copy; re-exported here for existing importers.
+export { defaultBoxParams } from "./yappStateDefaults.js?v=12";
+import { defaultBoxParams, defaultState } from "./yappStateDefaults.js?v=12";
 
 // Derived shell dimensions, same formulas as YAPPgenerator_v3.scad.
 export function computeShell(p) {
@@ -127,25 +104,56 @@ export function getPCB(p, shell) {
 //           (issue #162, mirrors the generator's n(c) option set)
 //   labelsPlane:  [posx, posyOrZ, rotation, depth, plane, font, size, text]
 //   ridgeExt*:    [pos, width, height]
-export const state = {
-  box: { ...defaultBoxParams },
-  cutoutsFront: [],
-  cutoutsBack: [],
-  cutoutsLeft: [],
-  cutoutsRight: [],
-  cutoutsBase: [],
-  cutoutsLid: [],
-  boxMounts: [],
-  lightTubes: [],
-  pushButtons: [],
-  connectors: [],
-  pcbStands: [],
-  labelsPlane: [],
-  ridgeExtLeft: [],
-  ridgeExtRight: [],
-  ridgeExtFront: [],
-  ridgeExtBack: [],
-};
+export const state = defaultState();
+
+// --- Cookie persistence (issue #173) ---
+// The complete state is serialized into a cookie after every change, so a
+// page reload restores all entered parameters and array data.
+
+const STORAGE_COOKIE = "yappManualState";
+const STORAGE_MAX_AGE_DAYS = 365;
+
+function serializeState() {
+  return JSON.stringify({ v: 1, box: state.box, arrays: {
+    cutoutsFront: state.cutoutsFront, cutoutsBack: state.cutoutsBack,
+    cutoutsLeft: state.cutoutsLeft, cutoutsRight: state.cutoutsRight,
+    cutoutsBase: state.cutoutsBase, cutoutsLid: state.cutoutsLid,
+    boxMounts: state.boxMounts, lightTubes: state.lightTubes,
+    pushButtons: state.pushButtons, connectors: state.connectors,
+    pcbStands: state.pcbStands, labelsPlane: state.labelsPlane,
+    ridgeExtLeft: state.ridgeExtLeft, ridgeExtRight: state.ridgeExtRight,
+    ridgeExtFront: state.ridgeExtFront, ridgeExtBack: state.ridgeExtBack,
+  } });
+}
+
+function saveStateToCookie() {
+  const maxAge = STORAGE_MAX_AGE_DAYS * 24 * 60 * 60;
+  document.cookie = `${STORAGE_COOKIE}=${encodeURIComponent(serializeState())}; path=/; max-age=${maxAge}; SameSite=Lax`;
+}
+
+export function clearStateCookie() {
+  document.cookie = `${STORAGE_COOKIE}=; path=/; max-age=0; SameSite=Lax`;
+}
+
+// Restore a previously saved state (issue #173). Returns true when saved
+// data was found and applied. Shape/face/corner values are stored as-is;
+// unknown array keys are ignored so newer saves stay load-compatible.
+export function loadStateFromCookie() {
+  const match = document.cookie.match(new RegExp(`(?:^|;\\s*)${STORAGE_COOKIE}=([^;]*)`));
+  if (!match) return false;
+  let data;
+  try {
+    data = JSON.parse(decodeURIComponent(match[1]));
+  } catch (e) {
+    return false;
+  }
+  if (!data || !data.box || !data.arrays) return false;
+  Object.assign(state.box, data.box);
+  for (const [key, value] of Object.entries(data.arrays)) {
+    if (key in state && Array.isArray(value)) state[key] = value;
+  }
+  return true;
+}
 
 const listeners = new Set();
 
@@ -155,10 +163,23 @@ export function subscribe(fn) {
 }
 
 export function notify() {
+  saveStateToCookie();
   for (const fn of listeners) fn();
 }
 
 export function updateBoxParam(name, value) {
   state.box[name] = value;
+  notify();
+}
+
+// Global reset: restore the full default state (issue #173). The saved
+// cookie is replaced with a fresh default save so a reload after a reset
+// shows the defaults consistently. Callers must re-render the forms.
+export function resetToDefaults() {
+  const fresh = defaultState();
+  for (const key of Object.keys(state)) {
+    state[key] = fresh[key];
+  }
+  clearStateCookie();
   notify();
 }

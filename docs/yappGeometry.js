@@ -1,10 +1,10 @@
-// fileVersion: [8] - 13-12-2026 - 11:17
+// fileVersion: [9] - 13-12-2026 - 16:13
 // Simplified 3D geometry builder for the YAPP_Box preview.
 // The box is built as an assembly of opaque slabs (floor, four walls, lid)
 // so faces and contours are clearly visible against the light background.
 
 import * as THREE from "three";
-import { computeShell, getPCB, yappConstants } from "./yappState.js?v=14";
+import { computeShell, getPCB, yappConstants } from "./yappState.js?v=15";
 
 const C = yappConstants;
 
@@ -47,6 +47,9 @@ function parsePolygonDef(text) {
 
 // 2D shape for a cutout given its YAPP parameters.
 // item: [posX, posY, width, length, radius, shape, depth, angle]
+// All shapes are corner-anchored (issue #178): the geometry origin sits at
+// the shape's corner, matching the generator's yappOrigin default
+// (useCenter=false in generateShape, YAPPgenerator_v3.scad).
 function cutoutShape(item) {
   const [, , width, length, radius, shape] = item;
   const w = Math.max(width, 0.1);
@@ -54,31 +57,34 @@ function cutoutShape(item) {
   const r = Math.max(radius || 0, 0);
 
   if (shape === C.yappCircle) {
+    // Generator: circle translated by (Radius, Radius), spanning [0, 2R].
     const cr = Math.max(r, 0.1);
     const s = new THREE.Shape();
-    s.absarc(0, 0, cr, 0, Math.PI * 2, false);
+    s.absarc(cr, cr, cr, 0, Math.PI * 2, false);
     return s;
   }
   if (shape === C.yappRing) {
     // Annulus: radius = outer radius, length = inner radius (issue #165).
+    // Corner-anchored: the outer circle is centred at (outer, outer).
     const outer = Math.max(r, 0.2);
     const inner = Math.min(Math.max(l, 0.1), outer - 0.05);
     const s = new THREE.Shape();
-    s.absarc(0, 0, outer, 0, Math.PI * 2, false);
+    s.absarc(outer, outer, outer, 0, Math.PI * 2, false);
     const hole = new THREE.Path();
-    hole.absarc(0, 0, inner, 0, Math.PI * 2, true);
+    hole.absarc(outer, outer, inner, 0, Math.PI * 2, true);
     s.holes.push(hole);
     return s;
   }
   if (shape === C.yappPolygon) {
     // Points are normalized to about -0.5..0.5 by convention and scaled by
-    // width/length, as the generator does. Falls back to the rectangle
-    // marker when the definition is missing or invalid.
+    // width/length, then shifted by (width/2, length/2) so the shape is
+    // corner-anchored, as the generator does (scale + translate W/2, L/2).
+    // Falls back to the rectangle marker when the definition is invalid.
     const pts = parsePolygonDef(item[9]);
     if (pts) {
       const s = new THREE.Shape();
-      s.moveTo(pts[0][0] * w, pts[0][1] * l);
-      for (let i = 1; i < pts.length; i++) s.lineTo(pts[i][0] * w, pts[i][1] * l);
+      s.moveTo(pts[0][0] * w + w / 2, pts[0][1] * l + l / 2);
+      for (let i = 1; i < pts.length; i++) s.lineTo(pts[i][0] * w + w / 2, pts[i][1] * l + l / 2);
       s.closePath();
       return s;
     }
@@ -86,7 +92,7 @@ function cutoutShape(item) {
   if (shape === C.yappRoundedRect || shape === C.yappCircleWithFlats || shape === C.yappCircleWithKey) {
     return roundedRectShape(w, l, Math.min(r, Math.min(w, l) / 2));
   }
-  // yappRectangle and fallback
+  // yappRectangle and fallback: already corner-anchored at (0, 0).
   const s = new THREE.Shape();
   s.moveTo(0, 0);
   s.lineTo(w, 0);
@@ -181,6 +187,13 @@ function buildLid(p, shell, materials) {
 
 // Place a cutout marker on a face. Cutouts are drawn as thin dark slabs
 // slightly proud of the wall surface so they are clearly visible.
+//
+// Placement follows the generator (processFaceList and translate2Box_* in
+// YAPPgenerator_v3.scad) for the default PCB coordinate system (issue #178):
+// item[0] is the horizontal anchor and item[1] the vertical anchor of the
+// shape corner; width (item[2]) extends horizontally and length (item[3])
+// vertically on all four side faces. The shape geometry is corner-anchored
+// (see cutoutShape), so the marker's local origin is the entered position.
 function addCutoutToFace(group, face, item, p, shell, materials) {
   const isSphere = item[5] === C.yappSphere;
   const isRing = item[5] === C.yappRing;
@@ -192,74 +205,98 @@ function addCutoutToFace(group, face, item, p, shell, materials) {
   } else {
     const shape = cutoutShape(item);
     geo = new THREE.ExtrudeGeometry(shape, { depth: 0.3, bevelEnabled: false, curveSegments: 16 });
-    // Center the shape on its own centroid for predictable placement.
-    geo.computeBoundingBox();
-    const bb = geo.boundingBox;
-    geo.translate(-(bb.min.x + bb.max.x) / 2, -(bb.min.y + bb.max.y) / 2, 0);
   }
 
   const mesh = new THREE.Mesh(geo, materials.cut);
 
-  const cx = item[0];
-  const cy = item[1];
   const pcb = getPCB(p, shell);
-  let pos = new THREE.Vector3();
-  let rot = new THREE.Euler();
+  // Per-face placement, derived from the generator's face rotations and
+  // coordinate mapping. "anchor" is where the corner-anchored slab sits,
+  // "plane" is the wall surface point (used for the sphere centre), "normal"
+  // points outward from the wall, and basisX/basisY/basisZ map the shape's
+  // local X/Y/Z axes onto global directions. Each basis is right-handed.
+  const anchor = new THREE.Vector3();
+  const plane = new THREE.Vector3();
   const normal = new THREE.Vector3();
+  const basisX = new THREE.Vector3();
+  const basisY = new THREE.Vector3();
+  const basisZ = new THREE.Vector3();
 
   switch (face) {
-    case "front": // X = shellLength plane; cx along Y, cy along Z
-      pos.set(shell.shellLength + 0.15, pcb.y + cy, pcb.z + cx);
-      rot.set(0, Math.PI / 2, 0);
+    case "front": // plane X = shellLength; item[0] -> Y, item[1] -> Z
+      plane.set(shell.shellLength, pcb.y + item[0], pcb.z + item[1]);
       normal.set(1, 0, 0);
+      basisX.set(0, 1, 0); // width  -> +Y (horizontal)
+      basisY.set(0, 0, 1); // length -> +Z (vertical)
+      basisZ.set(1, 0, 0); // slab extrudes outward
+      anchor.copy(plane).addScaledVector(normal, 0.15);
       break;
-    case "back": // X = 0 plane
-      pos.set(-0.15, pcb.y + cy, pcb.z + cx);
-      rot.set(0, -Math.PI / 2, 0);
+    case "back": // plane X = 0; item[0] -> Y, item[1] -> Z
+      plane.set(0, pcb.y + item[0], pcb.z + item[1]);
       normal.set(-1, 0, 0);
+      basisX.set(0, 1, 0);
+      basisY.set(0, 0, 1);
+      basisZ.set(1, 0, 0); // slab spans x = -0.45 .. -0.15, outside the wall
+      anchor.set(-0.45, pcb.y + item[0], pcb.z + item[1]);
       break;
-    case "left": // Y = 0 plane; cx along X, cy along Z
-      pos.set(pcb.x + cx, -0.15, pcb.z + cy);
-      rot.set(Math.PI / 2, 0, 0);
+    case "left": // plane Y = 0; item[0] -> X, item[1] -> Z
+      plane.set(pcb.x + item[0], 0, pcb.z + item[1]);
       normal.set(0, -1, 0);
+      basisX.set(1, 0, 0); // width  -> +X (horizontal)
+      basisY.set(0, 0, 1); // length -> +Z (vertical)
+      basisZ.set(0, -1, 0); // slab spans y = -0.45 .. -0.15, outside the wall
+      anchor.set(pcb.x + item[0], -0.15, pcb.z + item[1]);
       break;
-    case "right": // Y = shellWidth plane
-      pos.set(pcb.x + cx, shell.shellWidth + 0.15, pcb.z + cy);
-      rot.set(-Math.PI / 2, 0, 0);
+    case "right": // plane Y = shellWidth; item[0] -> X, item[1] -> Z
+      plane.set(pcb.x + item[0], shell.shellWidth, pcb.z + item[1]);
       normal.set(0, 1, 0);
+      basisX.set(1, 0, 0);
+      basisY.set(0, 0, 1);
+      basisZ.set(0, -1, 0); // slab spans y = shellWidth+0.15 .. +0.45
+      anchor.set(pcb.x + item[0], shell.shellWidth + 0.45, pcb.z + item[1]);
       break;
-    case "base": // Z = 0 plane; cx along X, cy along Y
-      pos.set(pcb.x + cx, pcb.y + cy, -0.15);
-      rot.set(-Math.PI / 2, 0, 0);
+    case "base": // plane Z = 0; item[0] -> X, item[1] -> Y, flat in XY
+      plane.set(pcb.x + item[0], pcb.y + item[1], 0);
       normal.set(0, 0, -1);
+      basisX.set(1, 0, 0);
+      basisY.set(0, 1, 0);
+      basisZ.set(0, 0, 1); // slab spans z = -0.45 .. -0.15, below the floor
+      anchor.set(pcb.x + item[0], pcb.y + item[1], -0.45);
       break;
-    case "lid": // Z = shellHeight plane; shape lies flat, no rotation
-      pos.set(pcb.x + cx, pcb.y + cy, shell.shellHeight + 0.15);
-      rot.set(0, 0, 0);
+    case "lid": // plane Z = shellHeight; shape lies flat
+      plane.set(pcb.x + item[0], pcb.y + item[1], shell.shellHeight);
       normal.set(0, 0, 1);
+      basisX.set(1, 0, 0);
+      basisY.set(0, 1, 0);
+      basisZ.set(0, 0, 1);
+      anchor.set(pcb.x + item[0], pcb.y + item[1], shell.shellHeight + 0.15);
       break;
   }
 
-  mesh.position.copy(pos);
+  mesh.position.copy(anchor);
   if (isSphere) {
-    // width (p2) = sphere center distance from the face center; negative
-    // moves the center below (into) the wall, as in the generator.
-    mesh.position.addScaledVector(normal, item[2] || 0);
+    // The sphere centre sits at the entered position on the wall plane,
+    // offset along the face normal by width (item[2]); negative moves the
+    // center below (into) the wall, as in the generator.
+    mesh.position.copy(plane).addScaledVector(normal, item[2] || 0);
   } else {
-    mesh.rotation.copy(rot);
+    mesh.quaternion.setFromRotationMatrix(
+      new THREE.Matrix4().makeBasis(basisX, basisY, basisZ));
     mesh.rotateZ((item[7] || 0) * Math.PI / 180);
     if (isRing && (item[2] || 0) !== 0) {
       // The ring connectors are bars of remaining material crossing the
       // ring hole: |width| thick, one bar for positive width, a cross for
       // negative width. Drawn in the wall colour, slightly in front of the
-      // dark cutout marker.
-      const barGeo = new THREE.BoxGeometry(Math.abs(item[2]), Math.max(item[4] || 0, 0.2) * 2, 0.3);
+      // dark cutout marker. The ring is corner-anchored, so its centre (and
+      // the bars) sit at (outerRadius, outerRadius) in shape space.
+      const cx = Math.max(item[4] || 0, 0.2);
+      const barGeo = new THREE.BoxGeometry(Math.abs(item[2]), cx * 2, 0.3);
       const bar1 = new THREE.Mesh(barGeo, materials.wallOuter);
-      bar1.position.set(0, 0, 0.46);
+      bar1.position.set(cx, cx, 0.46);
       mesh.add(bar1);
       if (item[2] < 0) {
         const bar2 = new THREE.Mesh(barGeo, materials.wallOuter);
-        bar2.position.set(0, 0, 0.46);
+        bar2.position.set(cx, cx, 0.46);
         bar2.rotation.z = Math.PI / 2;
         mesh.add(bar2);
       }

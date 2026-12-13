@@ -1,4 +1,4 @@
-// fileVersion: [1] - 13-12-2026 - 11:55
+// fileVersion: [2] - 13-12-2026 - 12:25
 // OpenSCAD code export for the interactive manual (issue #168).
 // Serializes the manual's state into the exact syntax YAPP_Template_v3.scad
 // expects, so users can copy the code and paste it into their own program.
@@ -53,6 +53,9 @@ export function exportArray(name, items, length) {
   const lines = items.map(item => formatElement(item, length));
   return `${name} =\n[\n${lines.join(",\n")}\n];`;
 }
+
+// The panel header shows the array name; the exported code itself keeps the
+// assignment form (`name = [...]`) so it pastes directly into a template.
 
 // Export the box-dimensions page as a copyable parameter block. Only the
 // parameters that map 1:1 to YAPP_Template_v3.scad variables are emitted,

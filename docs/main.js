@@ -1,4 +1,4 @@
-// fileVersion: [9] - 13-12-2026 - 11:55
+// fileVersion: [9] - 13-12-2026 - 12:25
 // Main entry point: sets up Three.js viewport, page navigation and forms.
 
 import * as THREE from "three";
@@ -262,6 +262,13 @@ function updateCodePanel() {
   if (!codeOutput) return;
   const cutoutArrayName = cutoutFaces[currentCutoutFace][0];
   codeOutput.textContent = exportForPage(currentPageId, cutoutArrayName);
+  // Keep the header label in sync with what is exported (issue #168
+  // feedback: the array name must be visible).
+  const label = document.querySelector("#codePanelHeader span");
+  if (label) {
+    const page = pages.find(p => p.id === currentPageId);
+    label.textContent = page ? page.label + " code" : "OpenSCAD code";
+  }
 }
 
 btnCopyCode.addEventListener("click", () => {

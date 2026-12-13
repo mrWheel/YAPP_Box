@@ -1,4 +1,4 @@
-/* fileVersion: [7] - 13-12-2026 - 12:15 */
+/* fileVersion: [8] - 13-12-2026 - 12:25 */
 * { box-sizing: border-box; }
 
 body {
@@ -133,6 +133,7 @@ body {
   color: #cdd3dd;
   font-size: 13px;
   font-weight: 600;
+  flex: 0 0 auto;
 }
 
 #codePanelHeader button {
@@ -149,6 +150,8 @@ body {
   margin: 0;
   padding: 10px 16px 14px;
   overflow: auto;
+  flex: 1;
+  min-height: 0;
   color: #d8e0ec;
   background: #171c26;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;

@@ -1,4 +1,4 @@
-// fileVersion: [8] - 13-12-2026 - 11:43
+// fileVersion: [9] - 13-12-2026 - 11:55
 // Main entry point: sets up Three.js viewport, page navigation and forms.
 
 import * as THREE from "three";
@@ -8,6 +8,7 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { state, subscribe, computeShell, resetToDefaults, loadStateFromCookie } from "./yappState.js?v=12";
 import { buildBoxPreview } from "./yappGeometry.js?v=12";
 import { buildBoxPage, buildCutoutEditor, buildControlPage, buildFeatureEditor, featureEditors } from "./yappForms.js?v=12";
+import { exportForPage } from "./yappCode.js?v=12";
 
 // --- Three.js setup ---
 const container = document.getElementById("canvasContainer");
@@ -133,11 +134,14 @@ const nav = document.getElementById("pageNav");
 for (const page of pages) {
   const btn = document.createElement("button");
   btn.textContent = page.label;
-  btn.addEventListener("click", () => showPage(page.id));
+  btn.addEventListener("click", () => { showPage(page.id); updateCodePanel(); });
   nav.append(btn);
 }
 
+let currentPageId = "page-box";
+
 function showPage(id) {
+  currentPageId = id;
   for (const page of pages) {
     document.getElementById(page.id).classList.toggle("hidden", page.id !== id);
   }
@@ -170,6 +174,7 @@ let currentCutoutFace = 0;
 
 function showCutoutFace(index) {
   currentCutoutFace = index;
+  if (currentPageId === "page-cutouts") updateCodePanel();
   for (let i = 0; i < faceNav.children.length; i++) {
     faceNav.children[i].classList.toggle("active", i === index);
   }
@@ -249,6 +254,42 @@ globalReset.addEventListener("click", () => {
 });
 document.getElementById("pageNav").append(globalReset);
 
+// --- Code export panel (issue #168) ---
+const codeOutput = document.getElementById("codeOutput");
+const btnCopyCode = document.getElementById("btnCopyCode");
+
+function updateCodePanel() {
+  if (!codeOutput) return;
+  const cutoutArrayName = cutoutFaces[currentCutoutFace][0];
+  codeOutput.textContent = exportForPage(currentPageId, cutoutArrayName);
+}
+
+btnCopyCode.addEventListener("click", () => {
+  const text = codeOutput.textContent;
+  if (!text) return;
+  const done = () => {
+    btnCopyCode.textContent = "Copied!";
+    setTimeout(() => { btnCopyCode.textContent = "Copy"; }, 1500);
+  };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(done, () => fallbackCopy(text, done));
+  } else {
+    fallbackCopy(text, done);
+  }
+});
+
+// Clipboard API fallback for non-secure contexts or older browsers.
+function fallbackCopy(text, done) {
+  const area = document.createElement("textarea");
+  area.value = text;
+  area.style.position = "fixed";
+  area.style.opacity = "0";
+  document.body.append(area);
+  area.select();
+  try { document.execCommand("copy"); done(); } catch (e) { /* ignore */ }
+  area.remove();
+}
+
 // --- Viewport controls ---
 document.getElementById("btnResetView").addEventListener("click", fitCameraToBox);
 for (const id of ["chkWireframe", "chkLid", "chkBase", "chkPcb"]) {
@@ -257,6 +298,7 @@ for (const id of ["chkWireframe", "chkLid", "chkBase", "chkPcb"]) {
 
 // --- Reactivity ---
 subscribe(updatePreview);
+subscribe(updateCodePanel);
 
 // --- Resize ---
 window.addEventListener("resize", () => {
@@ -273,3 +315,4 @@ rebuildAllPages();
 showPage("page-box");
 updatePreview();
 fitCameraToBox();
+updateCodePanel();

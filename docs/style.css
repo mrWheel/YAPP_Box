@@ -1,4 +1,4 @@
-/* fileVersion: [5] - 13-12-2026 - 11:17 */
+/* fileVersion: [6] - 13-12-2026 - 11:55 */
 * { box-sizing: border-box; }
 
 body {
@@ -12,7 +12,7 @@ body {
 /* Tab bar across the top */
 #app {
   display: grid;
-  grid-template-rows: auto 1fr;
+  grid-template-rows: auto 1fr auto;
   grid-template-columns: 340px 1fr;
   /* dvh tracks the mobile browser chrome (address bar); 100vh is the fallback. */
   height: 100vh;
@@ -106,6 +106,50 @@ body {
 #canvasContainer {
   width: 100%;
   height: 100%;
+}
+
+/* Code export panel below the 3D viewport (issue #168): shows the current
+   page's array(s) as copyable OpenSCAD code. */
+#codePanel {
+  grid-column: 1 / -1;
+  background: #1e2430;
+  border-top: 1px solid #333a48;
+  max-height: 30vh;
+  display: flex;
+  flex-direction: column;
+}
+
+#codePanelHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 6px 16px;
+  color: #cdd3dd;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+#codePanelHeader button {
+  padding: 4px 12px;
+  border: none;
+  border-radius: 4px;
+  background: #3d7bfd;
+  color: #fff;
+  cursor: pointer;
+  font-size: 13px;
+}
+
+#codeOutput {
+  margin: 0;
+  padding: 10px 16px 14px;
+  overflow: auto;
+  color: #d8e0ec;
+  background: #171c26;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12.5px;
+  line-height: 1.5;
+  white-space: pre;
+  tab-size: 2;
 }
 
 #viewportControls {
@@ -242,6 +286,8 @@ body {
     /* Keep the 3D view usable even on short screens. */
     min-height: 200px;
   }
+
+  #codePanel { max-height: 24vh; }
 
   /* Larger touch targets for tabs, buttons and checkboxes. */
   #pageNav button,

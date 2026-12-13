@@ -1,4 +1,4 @@
-// fileVersion: [8] - 13-12-2026 - 11:43
+// fileVersion: [8] - 13-12-2026 - 12:05
 // Form builders for the interactive manual pages.
 
 import { state, updateBoxParam, defaultBoxParams, shapeNames, faceNames, yappConstants, notify } from "./yappState.js?v=12";
@@ -154,16 +154,16 @@ export function buildCutoutEditor(container, arrayName, title) {
     header.append(span, enableLabel, remove);
     itemDiv.append(header);
 
-    itemDiv.append(numberRow("Position X", item[0], v => { item[0] = v; notifyState(); }));
-    itemDiv.append(numberRow("Position Y", item[1], v => { item[1] = v; notifyState(); }));
-    itemDiv.append(numberRow("Width", item[2], v => { item[2] = v; notifyState(); }));
-    itemDiv.append(numberRow("Length", item[3], v => { item[3] = v; notifyState(); }));
-    itemDiv.append(numberRow("Radius", item[4], v => { item[4] = v; notifyState(); }));
-    itemDiv.append(selectRow("Shape", item[5],
+    itemDiv.append(numberRow("Position X (p0)", item[0], v => { item[0] = v; notifyState(); }));
+    itemDiv.append(numberRow("Position Y (p1)", item[1], v => { item[1] = v; notifyState(); }));
+    itemDiv.append(numberRow("Width (p2)", item[2], v => { item[2] = v; notifyState(); }));
+    itemDiv.append(numberRow("Length (p3)", item[3], v => { item[3] = v; notifyState(); }));
+    itemDiv.append(numberRow("Radius (p4)", item[4], v => { item[4] = v; notifyState(); }));
+    itemDiv.append(selectRow("Shape (p5)", item[5],
       shapeNames.map(s => ({ value: C[s], label: s })),
       v => { item[5] = parseInt(v); notifyState(); }));
-    itemDiv.append(numberRow("Depth", item[6], v => { item[6] = v; notifyState(); }));
-    itemDiv.append(numberRow("Angle (deg)", item[7], v => { item[7] = v; notifyState(); }));
+    itemDiv.append(numberRow("Depth (p6)", item[6], v => { item[6] = v; notifyState(); }));
+    itemDiv.append(numberRow("Angle (deg, p7)", item[7], v => { item[7] = v; notifyState(); }));
     itemDiv.append(textRow("Polygon points (yappPolygon only)", item[9] || "", v => { item[9] = v; notifyState(); }));
 
     return itemDiv;
@@ -248,17 +248,18 @@ export function buildFeatureEditor(container, arrayName, title, fields, makeItem
   container.append(div);
 }
 
-// Face/plane options shared by the feature editors.
+// Face/plane options shared by the feature editors. Labels show the yapp*
+// constants the user will type in their own file (issue #168).
 const faceOptions = [
-  { value: "left", label: "Left" },
-  { value: "right", label: "Right" },
-  { value: "front", label: "Front" },
-  { value: "back", label: "Back" },
+  { value: "left", label: "yappLeft" },
+  { value: "right", label: "yappRight" },
+  { value: "front", label: "yappFront" },
+  { value: "back", label: "yappBack" },
 ];
 
 const planeOptions = [...faceOptions,
-  { value: "lid", label: "Lid" },
-  { value: "base", label: "Base" },
+  { value: "lid", label: "yappLid" },
+  { value: "base", label: "yappBase" },
 ];
 
 const shapeOptions = [
@@ -287,24 +288,24 @@ export const featureEditors = [
   {
     arrayName: "boxMounts", title: "BoxMounts",
     fields: [
-      { label: "Position along wall", index: 0, type: "number" },
-      { label: "Screw diameter", index: 1, type: "number" },
-      { label: "Opening addition", index: 2, type: "number" },
-      { label: "Height", index: 3, type: "number" },
-      { label: "Fillet radius (0 = auto)", index: 4, type: "number" },
-      { label: "Face", index: 5, type: "select", options: faceOptions },
+      { label: "Position along wall (p0)", index: 0, type: "number" },
+      { label: "Screw diameter (p1)", index: 1, type: "number" },
+      { label: "Opening addition (p2)", index: 2, type: "number" },
+      { label: "Height (p3)", index: 3, type: "number" },
+      { label: "Fillet radius (0 = auto) (p4)", index: 4, type: "number" },
+      { label: "Face (n(a))", index: 5, type: "select", options: faceOptions },
     ],
     makeItem: () => [10, 3, 0, 8, 0, "front"],
   },
   {
     arrayName: "lightTubes", title: "LightTubes",
     fields: [
-      { label: "Position X", index: 0, type: "number" },
-      { label: "Position Y", index: 1, type: "number" },
-      { label: "Tube length", index: 2, type: "number" },
-      { label: "Tube width", index: 3, type: "number" },
-      { label: "Tube wall", index: 4, type: "number" },
-      { label: "Gap above PCB", index: 5, type: "number" },
+      { label: "Position X (p0)", index: 0, type: "number" },
+      { label: "Position Y (p1)", index: 1, type: "number" },
+      { label: "Tube length (p2)", index: 2, type: "number" },
+      { label: "Tube width (p3)", index: 3, type: "number" },
+      { label: "Tube wall (p4)", index: 4, type: "number" },
+      { label: "Gap above PCB (p5)", index: 5, type: "number" },
       { label: "Type", index: 6, type: "select", options: [
         { value: "circle", label: "yappCircle" },
         { value: "rectangle", label: "yappRectangle" },
@@ -317,15 +318,15 @@ export const featureEditors = [
     fields: [
       { label: "Position X", index: 0, type: "number" },
       { label: "Position Y", index: 1, type: "number" },
-      { label: "Cap length", index: 2, type: "number" },
-      { label: "Cap width", index: 3, type: "number" },
-      { label: "Cap radius", index: 4, type: "number" },
-      { label: "Cap above lid", index: 5, type: "number" },
-      { label: "Switch height", index: 6, type: "number" },
-      { label: "Switch travel", index: 7, type: "number" },
-      { label: "Pole diameter", index: 8, type: "number" },
-      { label: "Height to top of PCB (0 = standoffHeight + pcbThickness)", index: 9, type: "number" },
-      { label: "Shape", index: 10, type: "select", options: shapeOptions },
+      { label: "Cap length (p2)", index: 2, type: "number" },
+      { label: "Cap width (p3)", index: 3, type: "number" },
+      { label: "Cap radius (p4)", index: 4, type: "number" },
+      { label: "Cap above lid (p5)", index: 5, type: "number" },
+      { label: "Switch height (p6)", index: 6, type: "number" },
+      { label: "Switch travel (p7)", index: 7, type: "number" },
+      { label: "Pole diameter (p8)", index: 8, type: "number" },
+      { label: "Height to top of PCB (p9, 0 = standoffHeight + pcbThickness)", index: 9, type: "number" },
+      { label: "Shape (p10)", index: 10, type: "select", options: shapeOptions },
     ],
     makeItem: () => [10, 10, 12, 12, 2, 3, 6, 1.2, 0, 0, "rectangle"],
   },
@@ -334,15 +335,15 @@ export const featureEditors = [
     fields: [
       { label: "Position X", index: 0, type: "number" },
       { label: "Position Y", index: 1, type: "number" },
-      { label: "Stand height", index: 2, type: "number" },
-      { label: "Screw diameter", index: 3, type: "number" },
-      { label: "Screw head diameter", index: 4, type: "number" },
-      { label: "Insert diameter", index: 5, type: "number" },
-      { label: "Outside diameter", index: 6, type: "number" },
-      { label: "Insert depth (0 = full connector height)", index: 7, type: "number" },
-      { label: "PCB gap (0 = pcbThickness)", index: 8, type: "number" },
-      { label: "Fillet radius (0 = auto)", index: 9, type: "number" },
-      { label: "Corner", index: 10, type: "select", options: cornerOptions },
+      { label: "Stand height (p2)", index: 2, type: "number" },
+      { label: "Screw diameter (p3)", index: 3, type: "number" },
+      { label: "Screw head diameter (p4)", index: 4, type: "number" },
+      { label: "Insert diameter (p5)", index: 5, type: "number" },
+      { label: "Outside diameter (p6)", index: 6, type: "number" },
+      { label: "Insert depth (p7, 0 = full connector height)", index: 7, type: "number" },
+      { label: "PCB gap (p8, 0 = pcbThickness)", index: 8, type: "number" },
+      { label: "Fillet radius (p9, 0 = auto)", index: 9, type: "number" },
+      { label: "Corner (n(a))", index: 10, type: "select", options: cornerOptions },
     ],
     makeItem: () => [10, 10, 8, 3, 6, 4, 8, 0, 0, 0, "none"],
   },
@@ -351,9 +352,9 @@ export const featureEditors = [
     fields: [
       { label: "Position X", index: 0, type: "number" },
       { label: "Position Y", index: 1, type: "number" },
-      { label: "Height", index: 2, type: "number" },
-      { label: "Diameter", index: 4, type: "number" },
-      { label: "Corner", index: 7, type: "select", options: cornerOptions },
+      { label: "Height (p2)", index: 2, type: "number" },
+      { label: "Diameter (p4)", index: 4, type: "number" },
+      { label: "Corner (n(a))", index: 7, type: "select", options: cornerOptions },
     ],
     makeItem: () => [10, 10, 1, 0, 7, 2.4, 0.4, "none"],
   },
@@ -362,12 +363,12 @@ export const featureEditors = [
     fields: [
       { label: "Position X", index: 0, type: "number" },
       { label: "Position Y/Z", index: 1, type: "number" },
-      { label: "Rotation (deg)", index: 2, type: "number" },
-      { label: "Depth", index: 3, type: "number" },
-      { label: "Plane", index: 4, type: "select", options: planeOptions },
-      { label: "Font", index: 5, type: "text" },
-      { label: "Size", index: 6, type: "number" },
-      { label: "Text", index: 7, type: "text" },
+      { label: "Rotation (deg, p2)", index: 2, type: "number" },
+      { label: "Depth (p3)", index: 3, type: "number" },
+      { label: "Plane (p4)", index: 4, type: "select", options: planeOptions },
+      { label: "Font (p5)", index: 5, type: "text" },
+      { label: "Size (p6)", index: 6, type: "number" },
+      { label: "Text (p7)", index: 7, type: "text" },
     ],
     makeItem: () => [10, 10, 0, 0.6, "front", "Liberation Sans", 6, "Label"],
   },

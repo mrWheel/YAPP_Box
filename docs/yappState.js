@@ -1,4 +1,4 @@
-// fileVersion: [5] - 13-12-2026 - 10:42
+// fileVersion: [6] - 13-12-2026 - 11:02
 // Central state for the YAPP_Box interactive manual.
 // Mirrors the parameter names and defaults of YAPP_Template_v3.scad.
 
@@ -9,6 +9,8 @@ export const yappConstants = {
   yappRoundedRect:    -30003,
   yappCircleWithFlats:-30004,
   yappCircleWithKey:  -30005,
+  yappRing:           -30006,
+  yappSphere:         -30007,
   yappLeft:           -30300,
   yappRight:          -30301,
   yappFront:          -30302,
@@ -40,6 +42,7 @@ export const yappConstants = {
 export const shapeNames = [
   "yappRectangle", "yappCircle", "yappRoundedRect",
   "yappCircleWithFlats", "yappCircleWithKey",
+  "yappPolygon", "yappRing", "yappSphere",
 ];
 
 export const faceNames = ["yappLeft", "yappRight", "yappFront", "yappBack"];

@@ -1,4 +1,4 @@
-// fileVersion: [8] - 13-12-2026 - 16:13
+// fileVersion: [9] - 13-12-2026 - 16:40
 // Central state for the YAPP_Box interactive manual.
 // Mirrors the parameter names and defaults of YAPP_Template_v3.scad.
 
@@ -49,8 +49,8 @@ export const faceNames = ["yappLeft", "yappRight", "yappFront", "yappBack"];
 
 // Default box parameters live in yappStateDefaults.js so "Reset to defaults"
 // can rebuild a fresh copy; re-exported here for existing importers.
-export { defaultBoxParams } from "./yappStateDefaults.js?v=15";
-import { defaultBoxParams, defaultState } from "./yappStateDefaults.js?v=15";
+export { defaultBoxParams } from "./yappStateDefaults.js?v=16";
+import { defaultBoxParams, defaultState } from "./yappStateDefaults.js?v=16";
 
 // Derived shell dimensions, same formulas as YAPPgenerator_v3.scad.
 export function computeShell(p) {

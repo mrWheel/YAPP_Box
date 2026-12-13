@@ -1,10 +1,10 @@
-// fileVersion: [9] - 13-12-2026 - 16:13
+// fileVersion: [10] - 13-12-2026 - 16:35
 // Simplified 3D geometry builder for the YAPP_Box preview.
 // The box is built as an assembly of opaque slabs (floor, four walls, lid)
 // so faces and contours are clearly visible against the light background.
 
 import * as THREE from "three";
-import { computeShell, getPCB, yappConstants } from "./yappState.js?v=15";
+import { computeShell, getPCB, yappConstants } from "./yappState.js?v=16";
 
 const C = yappConstants;
 
@@ -309,14 +309,24 @@ function addCutoutToFace(group, face, item, p, shell, materials) {
 // Simplified preview representations of the YAPP feature arrays. The element
 // layouts are documented in yappState.js.
 
+// Same as the generator's minOutside: the outside diameter is at least
+// (ins*1.5+0.2), used for connector tubes (issue #179).
+function minOutside(ins, outs) {
+  const v = ins * 1.5 + 0.2;
+  return v >= outs ? v : outs;
+}
+
 // Mounting tabs on the outside of the walls.
+// Generator (printBoxMounts/oneMount, YAPPgenerator_v3.scad): the tab is
+// anchored at the bottom of the box (z = 0) and protrudes 2 x screwDiameter
+// beyond the wall (bmYpos = -2 * screwDiameter) (issue #179).
 function addBoxMounts(group, p, shell, mounts) {
-  const protrusion = p.wallThickness;
-  const z = p.basePlaneThickness + p.baseWallHeight / 2;
   for (const m of mounts || []) {
     const [pos, screwD, openingAdd, height, , face] = m;
+    const protrusion = Math.max(screwD * 2, 1);
     const w = Math.max(screwD + openingAdd, 4);
     const h = Math.max(height, 2);
+    const z = h / 2; // tab spans z = 0 .. height, anchored at the box bottom
     let geo;
     let posV;
     if (face === "front" || face === "back") {
@@ -390,17 +400,20 @@ function cornerPositions(p, posx, posy, corner) {
   }
 }
 
-// Connectors: cylinders standing on the base plane.
+// Connectors: cylinders from the box bottom (z = 0) up to standHeight above
+// the PCB top. Generator (connectorNew, YAPPgenerator_v3.scad): connHeight =
+// conn[2] + getPCB_Z in PCB coordinates, and the outside diameter is
+// minOutside(insertDiameter + 1, outsideDiameter) (issue #179).
 function addConnectors(group, p, shell, connectors) {
   const pcb = getPCB(p, shell);
   for (const c of connectors || []) {
-    const [posx, posy, standH, , , , outD, , , , corner] = c;
-    const h = Math.max(standH, 1);
-    const r = Math.max(outD, 2) / 2;
+    const [posx, posy, standH, , , insertD, outD, , , , corner] = c;
+    const h = Math.max(standH + pcb.z, 0.5);
+    const r = Math.max(minOutside((insertD || 0) + 1, outD || 0), 2) / 2;
     for (const [x, y] of cornerPositions(p, posx, posy, corner)) {
       const geo = new THREE.CylinderGeometry(r, r, h, 20);
       const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0xcc8833 }));
-      mesh.position.set(pcb.x + x, pcb.y + y, p.basePlaneThickness + h / 2);
+      mesh.position.set(pcb.x + x, pcb.y + y, h / 2);
       mesh.rotation.x = Math.PI / 2;
       group.add(mesh);
     }

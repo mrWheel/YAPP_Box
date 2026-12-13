@@ -1,14 +1,14 @@
-// fileVersion: [10] - 13-12-2026 - 16:13
+// fileVersion: [11] - 13-12-2026 - 16:40
 // Main entry point: sets up Three.js viewport, page navigation and forms.
 
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 // Nested imports carry the same ?v= cache-busting version as index.html so
 // deployments always reach the browser (issue #157).
-import { state, subscribe, computeShell, resetToDefaults, loadStateFromCookie } from "./yappState.js?v=15";
-import { buildBoxPreview } from "./yappGeometry.js?v=15";
-import { buildBoxPage, buildCutoutEditor, buildControlPage, buildFeatureEditor, featureEditors } from "./yappForms.js?v=15";
-import { exportForPage } from "./yappCode.js?v=15";
+import { state, subscribe, computeShell, resetToDefaults, loadStateFromCookie } from "./yappState.js?v=16";
+import { buildBoxPreview } from "./yappGeometry.js?v=16";
+import { buildBoxPage, buildCutoutEditor, buildControlPage, buildFeatureEditor, featureEditors } from "./yappForms.js?v=16";
+import { exportForPage } from "./yappCode.js?v=16";
 
 // --- Three.js setup ---
 const container = document.getElementById("canvasContainer");

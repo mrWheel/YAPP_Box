@@ -1,10 +1,10 @@
-// fileVersion: [7] - 13-12-2026 - 11:02
+// fileVersion: [8] - 13-12-2026 - 11:17
 // Simplified 3D geometry builder for the YAPP_Box preview.
 // The box is built as an assembly of opaque slabs (floor, four walls, lid)
 // so faces and contours are clearly visible against the light background.
 
 import * as THREE from "three";
-import { computeShell, getPCB, yappConstants } from "./yappState.js?v=10";
+import { computeShell, getPCB, yappConstants } from "./yappState.js?v=11";
 
 const C = yappConstants;
 

@@ -3,7 +3,7 @@
 // Serializes the manual's state into the exact syntax YAPP_Template_v3.scad
 // expects, so users can copy the code and paste it into their own program.
 
-import { state, yappConstants } from "./yappState.js?v=12";
+import { state, yappConstants } from "./yappState.js?v=13";
 
 const C = yappConstants;
 

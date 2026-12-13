@@ -1,4 +1,4 @@
-/* fileVersion: [6] - 13-12-2026 - 11:55 */
+/* fileVersion: [7] - 13-12-2026 - 12:15 */
 * { box-sizing: border-box; }
 
 body {
@@ -12,7 +12,7 @@ body {
 /* Tab bar across the top */
 #app {
   display: grid;
-  grid-template-rows: auto 1fr auto;
+  grid-template-rows: auto 1fr;
   grid-template-columns: 340px 1fr;
   /* dvh tracks the mobile browser chrome (address bar); 100vh is the fallback. */
   height: 100vh;
@@ -101,17 +101,23 @@ body {
 #viewport {
   position: relative;
   background: #f4f5f7;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
 }
 
 #canvasContainer {
   width: 100%;
-  height: 100%;
+  flex: 1;
+  min-height: 0;
 }
 
 /* Code export panel below the 3D viewport (issue #168): shows the current
    page's array(s) as copyable OpenSCAD code. */
 #codePanel {
-  grid-column: 1 / -1;
+  /* Sits below the canvas inside the viewport column, so it never grows
+     wider than the 3D view (issue #168 feedback). */
+  flex: 0 0 auto;
   background: #1e2430;
   border-top: 1px solid #333a48;
   max-height: 30vh;

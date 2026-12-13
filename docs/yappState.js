@@ -47,6 +47,18 @@ export const shapeNames = [
 
 export const faceNames = ["yappLeft", "yappRight", "yappFront", "yappBack"];
 
+// Edge styling per boxType, mirroring the generator's boxStyles mapping
+// (YAPPgenerator_v3.scad:334-344): [shellEdgeTopBottom, shellEdgeVert].
+// Index = boxType; 0 = the YAPP_Template_v3.scad default (all rounded).
+export const boxStyles = [
+  ["rounded", "rounded"],     // 0
+  ["square", "square"],       // 1
+  ["chamfered", "chamfered"], // 2
+  ["square", "rounded"],      // 3
+  ["square", "chamfered"],    // 4
+  ["chamfered", "rounded"],   // 5 (generator default)
+];
+
 // Default box parameters live in yappStateDefaults.js so "Reset to defaults"
 // can rebuild a fresh copy; re-exported here for existing importers.
 export { defaultBoxParams } from "./yappStateDefaults.js?v=17";

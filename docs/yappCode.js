@@ -66,7 +66,7 @@ const boxExportParams = [
   "paddingFront", "paddingBack", "paddingRight", "paddingLeft",
   "wallThickness", "basePlaneThickness", "lidPlaneThickness",
   "baseWallHeight", "lidWallHeight",
-  "ridgeHeight", "ridgeSlack", "ridgeGap", "roundRadius",
+  "ridgeHeight", "ridgeSlack", "ridgeGap", "roundRadius", "boxType",
 ];
 
 export function exportBoxParams() {

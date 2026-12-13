@@ -91,6 +91,20 @@ export function buildBoxPage(container) {
     fs.append(numberRow(label, state.box[key], v => updateBoxParam(key, v)));
   }
 
+  // Box type selects the shell edge styling (issue #181), mirroring the
+  // generator's boxStyles[boxType] = [shellEdgeTopBottom, shellEdgeVert].
+  const boxTypeLabels = [
+    "0: all edges rounded (template default)",
+    "1: all edges square",
+    "2: all edges chamfered",
+    "3: square top/bottom, rounded verticals",
+    "4: square top/bottom, chamfered verticals",
+    "5: chamfered top/bottom, rounded verticals (generator default)",
+  ];
+  fs.append(selectRow("Box type", state.box.boxType,
+    boxTypeLabels.map((label, i) => ({ value: i, label })),
+    v => updateBoxParam("boxType", parseInt(v))));
+
   container.append(fs);
 
   // Box-only reset. The global "Reset to defaults" button (all arrays plus

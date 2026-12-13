@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Test #181</title>
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
+</script>
+</head>
+<body>
+<pre id="out">RUNNING</pre>
+<script type="module">
+import * as THREE from "three";
+import { state, computeShell } from "./yappState.js?v=17";
+import { buildBoxPreview } from "./yappGeometry.js?v=17";
+import { exportBoxParams } from "./yappCode.js?v=17";
+
+const lines = [];
+let fails = 0;
+function check(name, cond, detail) {
+  lines.push(`${cond ? "PASS" : "FAIL"} ${name}${detail ? " :: " + detail : ""}`);
+  if (!cond) fails++;
+}
+function near(a, b, eps = 0.01) { return Math.abs(a - b) <= eps; }
+
+const p = state.box;
+p.showSideBySide = false;
+p.onLidGap = 0;
+const shell = computeShell(p);
+const L = shell.shellLength, W = shell.shellWidth;
+
+for (const k of Object.keys(state)) {
+  if (Array.isArray(state[k])) state[k] = [];
+}
+
+// Distinct z-levels of a geometry's vertices: 2 = sharp caps (no bevel),
+// more = beveled cap edges.
+function zLevels(geo) {
+  const pos = geo.attributes.position;
+  const zs = new Set();
+  for (let i = 0; i < pos.count; i++) zs.add(Math.round(pos.getZ(i) * 1000));
+  return zs.size;
+}
+
+function findFloor(group) {
+  let found = null;
+  group.traverse(obj => {
+    if (obj.isMesh && obj.geometry.type === "ExtrudeGeometry") {
+      const b = new THREE.Box3().setFromObject(obj);
+      if (near(b.min.z, 0) && near(b.max.z, p.basePlaneThickness) &&
+          near(b.max.x - b.min.x, L, 0.01)) found = obj;
+    }
+  });
+  return found;
+}
+
+function cornerHasVertex(geo) {
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    if (pos.getX(i) > L / 2 - 0.4 && pos.getY(i) > W / 2 - 0.4) return true;
+  }
+  return false;
+}
+
+// boxType 0: all edges rounded (template default)
+p.boxType = 0;
+{
+  const g = buildBoxPreview(state, { showBase: true, showLid: false, showPcb: false });
+  const floor = findFloor(g);
+  check("bt0 floor exists", !!floor);
+  if (floor) {
+    check("bt0 floor bbox z exact", true); // found via exact bbox match
+    check("bt0 floor corner rounded", !cornerHasVertex(floor.geometry));
+    check("bt0 floor beveled", zLevels(floor.geometry) > 2, String(zLevels(floor.geometry)));
+  }
+  // Lid top also beveled.
+  p.boxType = 0;
+  const g2 = buildBoxPreview(state, { showBase: false, showLid: true, showPcb: false });
+  let lidTop = null;
+  g2.traverse(obj => {
+    if (obj.isMesh && obj.geometry.type === "ExtrudeGeometry") {
+      const b = new THREE.Box3().setFromObject(obj);
+      if (near(b.max.z, shell.shellHeight) && near(b.max.x - b.min.x, L, 0.01)) lidTop = obj;
+    }
+  });
+  check("bt0 lid top beveled", !!lidTop && zLevels(lidTop.geometry) > 2);
+}
+
+// boxType 1: square edges
+p.boxType = 1;
+{
+  const g = buildBoxPreview(state, { showBase: true, showLid: false, showPcb: false });
+  const floor = findFloor(g);
+  check("bt1 floor exists", !!floor);
+  if (floor) {
+    check("bt1 floor corner sharp", cornerHasVertex(floor.geometry));
+    check("bt1 floor not beveled", zLevels(floor.geometry) === 2, String(zLevels(floor.geometry)));
+  }
+  // Wall outer skin: sharp corner too.
+  let wallSkin = null;
+  g.traverse(obj => {
+    if (obj.isMesh && obj.geometry.type === "ExtrudeGeometry" && Array.isArray(obj.material)) {
+      const b = new THREE.Box3().setFromObject(obj);
+      if (near(b.min.z, p.basePlaneThickness) && near(b.max.z, p.basePlaneThickness + p.baseWallHeight - p.ridgeHeight) &&
+          near(b.max.x - b.min.x, L, 0.01)) wallSkin = obj;
+    }
+  });
+  check("bt1 wall corner sharp", !!wallSkin && cornerHasVertex(wallSkin.geometry));
+}
+
+// boxType 2: chamfered edges
+p.boxType = 2;
+{
+  const g = buildBoxPreview(state, { showBase: true, showLid: false, showPcb: false });
+  const floor = findFloor(g);
+  check("bt2 floor exists", !!floor);
+  if (floor) {
+    check("bt2 floor corner chamfered", !cornerHasVertex(floor.geometry));
+    check("bt2 floor beveled", zLevels(floor.geometry) > 2, String(zLevels(floor.geometry)));
+  }
+}
+
+// boxType 3: square top/bottom, rounded verticals
+p.boxType = 3;
+{
+  const g = buildBoxPreview(state, { showBase: true, showLid: false, showPcb: false });
+  const floor = findFloor(g);
+  check("bt3 floor corner rounded", !!floor && !cornerHasVertex(floor.geometry));
+  check("bt3 floor not beveled", !!floor && zLevels(floor.geometry) === 2, String(floor ? zLevels(floor.geometry) : -1));
+}
+
+// boxType 5: chamfered top/bottom, rounded verticals (generator default)
+p.boxType = 5;
+{
+  const g = buildBoxPreview(state, { showBase: true, showLid: false, showPcb: false });
+  const floor = findFloor(g);
+  check("bt5 floor exists", !!floor);
+  if (floor) {
+    check("bt5 floor corner rounded", !cornerHasVertex(floor.geometry));
+    check("bt5 floor beveled", zLevels(floor.geometry) > 2, String(zLevels(floor.geometry)));
+  }
+}
+
+// Code export includes boxType (template default 0).
+p.boxType = 0;
+check("export contains boxType", exportBoxParams().includes("boxType = 0"));
+
+lines.push(fails === 0 ? "ALL PASS" : `${fails} FAILURES`);
+document.getElementById("out").textContent = lines.join("\n");
+</script>
+</body>
+</html>

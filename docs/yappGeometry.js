@@ -4,7 +4,7 @@
 // so faces and contours are clearly visible against the light background.
 
 import * as THREE from "three";
-import { computeShell, getPCB, yappConstants } from "./yappState.js?v=17";
+import { computeShell, getPCB, yappConstants, boxStyles } from "./yappState.js?v=17";
 
 const C = yappConstants;
 
@@ -42,18 +42,67 @@ function roundedRectPath(path, w, h, r) {
   return path;
 }
 
-// Solid slab: extruded rounded rectangle, extruding from z = 0 upwards.
-// Material groups: [0] = caps, [1] = sides.
-function slabGeometry(w, h, r, depth) {
-  const shape = roundedRectPath(new THREE.Shape(), w, h, r);
-  return new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false, curveSegments: 12 });
+// Append a chamfered-rectangle outline (45° corner cuts) centred on the
+// origin to a Path or Shape (issue #181). clip = corner-cut leg length, as
+// in the generator's chamferedRectangle2D.
+function chamferRectPath(path, w, h, clip) {
+  clip = Math.max(Math.min(clip, w / 2 - 0.1, h / 2 - 0.1), 0);
+  const x0 = -w / 2, y0 = -h / 2;
+  path.moveTo(x0 + clip, y0);
+  path.lineTo(x0 + w - clip, y0);
+  path.lineTo(x0 + w, y0 + clip);
+  path.lineTo(x0 + w, y0 + h - clip);
+  path.lineTo(x0 + w - clip, y0 + h);
+  path.lineTo(x0 + clip, y0 + h);
+  path.lineTo(x0, y0 + h - clip);
+  path.lineTo(x0, y0 + clip);
+  path.closePath();
+  return path;
 }
 
-// Ring: extruded rounded rectangle with a rounded-rectangle hole.
+// Shell outline for a vertical edge style (issue #181): "rounded" uses
+// roundRadius, "square" sharp corners, "chamfered" 45° corner cuts.
+function outlinePath(path, w, h, vertStyle, r) {
+  if (vertStyle === "chamfered") return chamferRectPath(path, w, h, r);
+  return roundedRectPath(path, w, h, vertStyle === "square" ? 0 : r);
+}
+
+// Solid slab: extruded shell outline, extruding from z = 0 upwards.
+// tbStyle ("rounded"/"chamfered"/"square") controls the bevel on the top and
+// bottom cap edges (issue #181); vertStyle controls the corner outline.
 // Material groups: [0] = caps, [1] = sides.
-function ringGeometry(w, h, r, iw, ih, ir, depth) {
-  const shape = roundedRectPath(new THREE.Shape(), w, h, r);
-  shape.holes.push(roundedRectPath(new THREE.Path(), iw, ih, ir));
+function slabGeometry(w, h, depth, vertStyle, r, tbStyle) {
+  const opts = { curveSegments: 12 };
+  // Bevel size follows roundRadius; zero radius means no rounding at all.
+  const bt = tbStyle === "square" ? 0 : Math.min(r, depth / 2 - 0.05);
+  let ow = w, oh = h, orr = r;
+  if (bt > 0.05) {
+    opts.depth = depth - 2 * bt;
+    opts.bevelEnabled = true;
+    opts.bevelThickness = bt;
+    opts.bevelSize = bt;
+    opts.bevelSegments = tbStyle === "rounded" ? 4 : 1;
+    // three.js bevels expand the body outline by bevelSize and keep the caps
+    // at the given outline, so inset the outline by bt: the caps then end up
+    // bt smaller (the rounded/chamfered edge) and the beveled body matches
+    // the full shell outline again.
+    ow = w - 2 * bt;
+    oh = h - 2 * bt;
+    orr = Math.max(r - bt, 0.05);
+  } else {
+    opts.depth = depth;
+    opts.bevelEnabled = false;
+  }
+  const geo = new THREE.ExtrudeGeometry(outlinePath(new THREE.Shape(), ow, oh, vertStyle, orr), opts);
+  if (bt > 0.05) geo.translate(0, 0, bt); // slab spans z = 0 .. depth
+  return geo;
+}
+
+// Ring: extruded shell outline with a matching inner outline as hole.
+// Material groups: [0] = caps, [1] = sides.
+function ringGeometry(w, h, r, iw, ih, ir, depth, vertStyle) {
+  const shape = outlinePath(new THREE.Shape(), w, h, vertStyle, r);
+  shape.holes.push(outlinePath(new THREE.Path(), iw, ih, vertStyle, ir));
   return new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false, curveSegments: 12 });
 }
 
@@ -135,28 +184,35 @@ function cutoutShape(item) {
   return s;
 }
 
-// Shell contour helpers (issue #180): outer/inner radii follow the
-// generator's getMinRad, and the wall is split into an outer and an inner
-// skin so the inside-facing surfaces keep the inner colour.
-function shellRadii(p) {
+// Shell contour helpers (issues #180/#181): contour radii or chamfer legs per
+// vertical edge style. For "rounded" the inner radius follows the generator's
+// getMinRad; the mid contour splits the wall into outer/inner skins so the
+// inside-facing surfaces keep the inner colour.
+function shellContours(p, vertStyle) {
   const wall = p.wallThickness;
   const R = Math.max(p.roundRadius || 0, 0);
+  if (vertStyle === "square") return { outer: 0, mid: 0, inner: 0 };
+  if (vertStyle === "chamfered") {
+    return { outer: R, mid: Math.max(R - wall / 2, 0.05), inner: Math.max(R - wall, 0.1) };
+  }
   const Rin = R <= wall ? 1 : R - wall; // generator getMinRad
-  return { R, Rin, Rmid: Math.max(R - wall / 2, 0) };
+  return { outer: R, mid: Math.max(R - wall / 2, 0), inner: Rin };
 }
 
 // Build the base as an assembly: floor slab + walls.
-// With roundRadius > 0 the shell corners are rounded (issue #180), matching
-// the generator's rounded box outline. The base wall carries the ridge groove
-// at the seam: ridgeHeight deep, groove boundary (wall - ridgeSlack) / 2 from
-// the inner face (generator subtrbaseRidge, YAPPgenerator_v3.scad).
+// The shell edges follow boxType via boxStyles[boxType] (issue #181): the
+// vertical corner style shapes the outline, the top/bottom style bevels the
+// floor edges. The base wall carries the ridge groove at the seam:
+// ridgeHeight deep, groove boundary (wall - ridgeSlack) / 2 from the inner
+// face (generator subtrbaseRidge, YAPPgenerator_v3.scad).
 function buildBase(p, shell, materials) {
   const group = new THREE.Group();
   const wall = p.wallThickness;
-  const { R, Rin, Rmid } = shellRadii(p);
+  const [tbStyle, vertStyle] = boxStyles[p.boxType] || boxStyles[0];
+  const { outer: R, mid: Rmid, inner: Rin } = shellContours(p, vertStyle);
 
   // Floor: the inside face (top cap) gets the inner colour.
-  const floorGeo = slabGeometry(shell.shellLength, shell.shellWidth, R, p.basePlaneThickness);
+  const floorGeo = slabGeometry(shell.shellLength, shell.shellWidth, p.basePlaneThickness, vertStyle, R, tbStyle);
   const floor = new THREE.Mesh(floorGeo, [materials.wallInner, materials.wallOuter]);
   floor.position.set(shell.shellLength / 2, shell.shellWidth / 2, 0);
   group.add(floor);
@@ -169,7 +225,7 @@ function buildBase(p, shell, materials) {
 
   const addRing = (w, h, r, iw, ih, ir, z0, z1, mat) => {
     if (z1 - z0 <= 0.01 || iw <= 0.01 || ih <= 0.01) return;
-    const mesh = new THREE.Mesh(ringGeometry(w, h, r, iw, ih, ir, z1 - z0), mat);
+    const mesh = new THREE.Mesh(ringGeometry(w, h, r, iw, ih, ir, z1 - z0, vertStyle), mat);
     mesh.position.set(shell.shellLength / 2, shell.shellWidth / 2, z0);
     group.add(mesh);
   };
@@ -205,10 +261,11 @@ function buildBase(p, shell, materials) {
 function buildLid(p, shell, materials) {
   const group = new THREE.Group();
   const wall = p.wallThickness;
-  const { R, Rin, Rmid } = shellRadii(p);
+  const [tbStyle, vertStyle] = boxStyles[p.boxType] || boxStyles[0];
+  const { outer: R, mid: Rmid, inner: Rin } = shellContours(p, vertStyle);
 
   // Top slab: outside-up; caps and sides in the lid colour.
-  const lidGeo = slabGeometry(shell.shellLength, shell.shellWidth, R, p.lidPlaneThickness);
+  const lidGeo = slabGeometry(shell.shellLength, shell.shellWidth, p.lidPlaneThickness, vertStyle, R, tbStyle);
   const lid = new THREE.Mesh(lidGeo, [materials.lidOuter, materials.lidOuter]);
   lid.position.set(shell.shellLength / 2, shell.shellWidth / 2, shell.shellHeight - p.lidPlaneThickness);
   group.add(lid);
@@ -218,7 +275,7 @@ function buildLid(p, shell, materials) {
 
   const addRing = (w, h, r, iw, ih, ir, z0, z1, mat) => {
     if (z1 - z0 <= 0.01 || iw <= 0.01 || ih <= 0.01) return;
-    const mesh = new THREE.Mesh(ringGeometry(w, h, r, iw, ih, ir, z1 - z0), mat);
+    const mesh = new THREE.Mesh(ringGeometry(w, h, r, iw, ih, ir, z1 - z0, vertStyle), mat);
     mesh.position.set(shell.shellLength / 2, shell.shellWidth / 2, z0);
     group.add(mesh);
   };

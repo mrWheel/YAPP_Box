@@ -1,10 +1,10 @@
-// fileVersion: [10] - 13-12-2026 - 16:35
+// fileVersion: [11] - 13-12-2026 - 16:49
 // Simplified 3D geometry builder for the YAPP_Box preview.
 // The box is built as an assembly of opaque slabs (floor, four walls, lid)
 // so faces and contours are clearly visible against the light background.
 
 import * as THREE from "three";
-import { computeShell, getPCB, yappConstants } from "./yappState.js?v=16";
+import { computeShell, getPCB, yappConstants } from "./yappState.js?v=17";
 
 const C = yappConstants;
 
@@ -22,6 +22,39 @@ function roundedRectShape(w, h, r) {
   s.lineTo(0, r);
   s.quadraticCurveTo(0, 0, r, 0);
   return s;
+}
+
+// Append a rounded-rectangle outline centred on the origin to a Path or
+// Shape (issue #180). Used for the shell slabs and wall rings, which follow
+// the generator's rounded box outline when roundRadius > 0.
+function roundedRectPath(path, w, h, r) {
+  r = Math.max(Math.min(r, w / 2, h / 2), 0);
+  const x0 = -w / 2, y0 = -h / 2;
+  path.moveTo(x0 + r, y0);
+  path.lineTo(x0 + w - r, y0);
+  path.quadraticCurveTo(x0 + w, y0, x0 + w, y0 + r);
+  path.lineTo(x0 + w, y0 + h - r);
+  path.quadraticCurveTo(x0 + w, y0 + h, x0 + w - r, y0 + h);
+  path.lineTo(x0 + r, y0 + h);
+  path.quadraticCurveTo(x0, y0 + h, x0, y0 + h - r);
+  path.lineTo(x0, y0 + r);
+  path.quadraticCurveTo(x0, y0, x0 + r, y0);
+  return path;
+}
+
+// Solid slab: extruded rounded rectangle, extruding from z = 0 upwards.
+// Material groups: [0] = caps, [1] = sides.
+function slabGeometry(w, h, r, depth) {
+  const shape = roundedRectPath(new THREE.Shape(), w, h, r);
+  return new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false, curveSegments: 12 });
+}
+
+// Ring: extruded rounded rectangle with a rounded-rectangle hole.
+// Material groups: [0] = caps, [1] = sides.
+function ringGeometry(w, h, r, iw, ih, ir, depth) {
+  const shape = roundedRectPath(new THREE.Shape(), w, h, r);
+  shape.holes.push(roundedRectPath(new THREE.Path(), iw, ih, ir));
+  return new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false, curveSegments: 12 });
 }
 
 // Parse a yappPolygonDef point list from the editor's text field (issue #165).
@@ -102,85 +135,117 @@ function cutoutShape(item) {
   return s;
 }
 
-// BoxGeometry material index order: [+x, -x, +y, -y, +z, -z].
-// Each helper returns the per-face material array for one wall/slab,
-// with the inside-facing surface in the inner colour.
-function wallFaces(outer, inner, insideIndex) {
-  const arr = [outer, outer, outer, outer, outer, outer];
-  arr[insideIndex] = inner;
-  return arr;
+// Shell contour helpers (issue #180): outer/inner radii follow the
+// generator's getMinRad, and the wall is split into an outer and an inner
+// skin so the inside-facing surfaces keep the inner colour.
+function shellRadii(p) {
+  const wall = p.wallThickness;
+  const R = Math.max(p.roundRadius || 0, 0);
+  const Rin = R <= wall ? 1 : R - wall; // generator getMinRad
+  return { R, Rin, Rmid: Math.max(R - wall / 2, 0) };
 }
 
-// Build the base as an assembly: floor slab + four wall slabs.
-// Opaque materials so every face is clearly visible.
+// Build the base as an assembly: floor slab + walls.
+// With roundRadius > 0 the shell corners are rounded (issue #180), matching
+// the generator's rounded box outline. The base wall carries the ridge groove
+// at the seam: ridgeHeight deep, groove boundary (wall - ridgeSlack) / 2 from
+// the inner face (generator subtrbaseRidge, YAPPgenerator_v3.scad).
 function buildBase(p, shell, materials) {
   const group = new THREE.Group();
+  const wall = p.wallThickness;
+  const { R, Rin, Rmid } = shellRadii(p);
 
-  // Floor: inside face is +z (index 4)
-  const floorGeo = new THREE.BoxGeometry(shell.shellLength, shell.shellWidth, p.basePlaneThickness);
-  const floor = new THREE.Mesh(floorGeo, wallFaces(materials.wallOuter, materials.wallInner, 4));
-  floor.position.set(shell.shellLength / 2, shell.shellWidth / 2, p.basePlaneThickness / 2);
+  // Floor: the inside face (top cap) gets the inner colour.
+  const floorGeo = slabGeometry(shell.shellLength, shell.shellWidth, R, p.basePlaneThickness);
+  const floor = new THREE.Mesh(floorGeo, [materials.wallInner, materials.wallOuter]);
+  floor.position.set(shell.shellLength / 2, shell.shellWidth / 2, 0);
   group.add(floor);
 
-  // Walls: front (X = shellLength), back (X = 0), left (Y = 0), right (Y = shellWidth)
-  const wallH = p.baseWallHeight;
-  const wallZ = p.basePlaneThickness + wallH / 2;
+  const wallBottom = p.basePlaneThickness;
+  const seamZ = wallBottom + p.baseWallHeight;
+  // The groove occupies the top ridgeHeight of the wall (clamped).
+  const grooveH = Math.min(Math.max(p.ridgeHeight || 0, 0), p.baseWallHeight);
+  const lowerH = p.baseWallHeight - grooveH;
 
-  const frontBackGeo = new THREE.BoxGeometry(p.wallThickness, shell.shellWidth, wallH);
-  // Front wall: inside face is -x (index 1); back wall: inside face is +x (index 0)
-  const front = new THREE.Mesh(frontBackGeo, wallFaces(materials.wallOuter, materials.wallInner, 1));
-  front.position.set(shell.shellLength - p.wallThickness / 2, shell.shellWidth / 2, wallZ);
-  group.add(front);
+  const addRing = (w, h, r, iw, ih, ir, z0, z1, mat) => {
+    if (z1 - z0 <= 0.01 || iw <= 0.01 || ih <= 0.01) return;
+    const mesh = new THREE.Mesh(ringGeometry(w, h, r, iw, ih, ir, z1 - z0), mat);
+    mesh.position.set(shell.shellLength / 2, shell.shellWidth / 2, z0);
+    group.add(mesh);
+  };
 
-  const back = new THREE.Mesh(frontBackGeo, wallFaces(materials.wallOuter, materials.wallInner, 0));
-  back.position.set(p.wallThickness / 2, shell.shellWidth / 2, wallZ);
-  group.add(back);
+  const innerW = Math.max(shell.shellLength - 2 * wall, 0.5);
+  const innerH = Math.max(shell.shellWidth - 2 * wall, 0.5);
+  const midW = Math.max(shell.shellLength - wall, 0.5);
+  const midH = Math.max(shell.shellWidth - wall, 0.5);
 
-  const leftRightGeo = new THREE.BoxGeometry(shell.shellLength - 2 * p.wallThickness, p.wallThickness, wallH);
-  // Left wall: inside face is +y (index 2); right wall: inside face is -y (index 3)
-  const left = new THREE.Mesh(leftRightGeo, wallFaces(materials.wallOuter, materials.wallInner, 2));
-  left.position.set(shell.shellLength / 2, p.wallThickness / 2, wallZ);
-  group.add(left);
-
-  const right = new THREE.Mesh(leftRightGeo, wallFaces(materials.wallOuter, materials.wallInner, 3));
-  right.position.set(shell.shellLength / 2, shell.shellWidth - p.wallThickness / 2, wallZ);
-  group.add(right);
+  if (lowerH > 0.01) {
+    // Wall below the groove: outer skin then inner skin, full wall thickness.
+    addRing(shell.shellLength, shell.shellWidth, R, midW, midH, Rmid,
+            wallBottom, seamZ - grooveH, [materials.wallOuter, materials.wallOuter]);
+    addRing(midW, midH, Rmid, innerW, innerH, Rin,
+            wallBottom, seamZ - grooveH, [materials.wallOuter, materials.wallInner]);
+  }
+  if (grooveH > 0.01) {
+    // Groove remainder: from the inner contour to the groove boundary. The
+    // groove boundary sits (wall - ridgeSlack) / 2 from the inner face.
+    const giW = Math.max(shell.shellLength - wall + p.ridgeSlack, 0.5);
+    const giH = Math.max(shell.shellWidth - wall + p.ridgeSlack, 0.5);
+    addRing(giW, giH, Math.max(R - (wall - p.ridgeSlack) / 2, 0), innerW, innerH, Rin,
+            seamZ - grooveH, seamZ, [materials.wallOuter, materials.wallInner]);
+  }
 
   return group;
 }
 
-// Build the lid: a top slab plus four wall slabs hanging down to the seam,
-// mirroring the base so the closed box looks complete.
+// Build the lid: a top slab plus walls hanging down to the seam, mirroring
+// the base. The lid carries the ridge lip that plugs into the base groove:
+// lip height = newRidge(ridgeHeight) (ridgeGap clearance), lip boundary
+// (wall + ridgeSlack) / 2 from the inner face (generator removeLidRidge).
 function buildLid(p, shell, materials) {
   const group = new THREE.Group();
+  const wall = p.wallThickness;
+  const { R, Rin, Rmid } = shellRadii(p);
 
-  // Top slab: outside face is +z (index 4), inside face is -z (index 5)
-  const lidGeo = new THREE.BoxGeometry(shell.shellLength, shell.shellWidth, p.lidPlaneThickness);
-  const lid = new THREE.Mesh(lidGeo, wallFaces(materials.lidOuter, materials.lidInner, 5));
-  lid.position.set(shell.shellLength / 2, shell.shellWidth / 2, shell.shellHeight - p.lidPlaneThickness / 2);
+  // Top slab: outside-up; caps and sides in the lid colour.
+  const lidGeo = slabGeometry(shell.shellLength, shell.shellWidth, R, p.lidPlaneThickness);
+  const lid = new THREE.Mesh(lidGeo, [materials.lidOuter, materials.lidOuter]);
+  lid.position.set(shell.shellLength / 2, shell.shellWidth / 2, shell.shellHeight - p.lidPlaneThickness);
   group.add(lid);
 
-  // Lid walls: from the seam up to the underside of the top slab
-  const wallH = p.lidWallHeight;
-  const wallZ = p.basePlaneThickness + p.baseWallHeight + wallH / 2;
+  const seamZ = p.basePlaneThickness + p.baseWallHeight;
+  const wallBottom = seamZ;
 
-  const frontBackGeo = new THREE.BoxGeometry(p.wallThickness, shell.shellWidth, wallH);
-  const front = new THREE.Mesh(frontBackGeo, wallFaces(materials.lidOuter, materials.lidInner, 1));
-  front.position.set(shell.shellLength - p.wallThickness / 2, shell.shellWidth / 2, wallZ);
-  group.add(front);
+  const addRing = (w, h, r, iw, ih, ir, z0, z1, mat) => {
+    if (z1 - z0 <= 0.01 || iw <= 0.01 || ih <= 0.01) return;
+    const mesh = new THREE.Mesh(ringGeometry(w, h, r, iw, ih, ir, z1 - z0), mat);
+    mesh.position.set(shell.shellLength / 2, shell.shellWidth / 2, z0);
+    group.add(mesh);
+  };
 
-  const back = new THREE.Mesh(frontBackGeo, wallFaces(materials.lidOuter, materials.lidInner, 0));
-  back.position.set(p.wallThickness / 2, shell.shellWidth / 2, wallZ);
-  group.add(back);
+  const innerW = Math.max(shell.shellLength - 2 * wall, 0.5);
+  const innerH = Math.max(shell.shellWidth - 2 * wall, 0.5);
+  const midW = Math.max(shell.shellLength - wall, 0.5);
+  const midH = Math.max(shell.shellWidth - wall, 0.5);
 
-  const leftRightGeo = new THREE.BoxGeometry(shell.shellLength - 2 * p.wallThickness, p.wallThickness, wallH);
-  const left = new THREE.Mesh(leftRightGeo, wallFaces(materials.lidOuter, materials.lidInner, 2));
-  left.position.set(shell.shellLength / 2, p.wallThickness / 2, wallZ);
-  group.add(left);
+  // Lid walls: outer skin then inner skin, full lid wall height.
+  addRing(shell.shellLength, shell.shellWidth, R, midW, midH, Rmid,
+          wallBottom, wallBottom + p.lidWallHeight, [materials.lidOuter, materials.lidOuter]);
+  addRing(midW, midH, Rmid, innerW, innerH, Rin,
+          wallBottom, wallBottom + p.lidWallHeight, [materials.lidOuter, materials.lidInner]);
 
-  const right = new THREE.Mesh(leftRightGeo, wallFaces(materials.lidOuter, materials.lidInner, 3));
-  right.position.set(shell.shellLength / 2, shell.shellWidth - p.wallThickness / 2, wallZ);
-  group.add(right);
+  // Ridge lip: hangs below the seam into the base groove.
+  const lipH = (p.ridgeHeight || 0) > (p.ridgeGap || 0)
+    ? (p.ridgeHeight || 0) - (p.ridgeGap || 0)
+    : (p.ridgeHeight || 0);
+  if (lipH > 0.01) {
+    // Lip outer face is flush with the wall; inner boundary is
+    // (wall - ridgeSlack) / 2 in from the outer face.
+    const liW = Math.max(shell.shellLength - wall + p.ridgeSlack, 0.5);
+    const liH = Math.max(shell.shellWidth - wall + p.ridgeSlack, 0.5);
+    addRing(shell.shellLength, shell.shellWidth, R, liW, liH, Math.max(R - (wall - p.ridgeSlack) / 2, 0),
+            seamZ - lipH, seamZ, [materials.lidOuter, materials.lidOuter]);
+  }
 
   return group;
 }
@@ -487,18 +552,24 @@ function addLabels(group, p, shell, labels) {
 }
 
 // Ridge extensions: a rib on the outside of the wall marking the relocated
-// seam on that face (simplified preview).
+// seam on that face. Generator (template docs + processRidgeExtList_Face,
+// YAPPgenerator_v3.scad): ridgeExt[2] gives the new seam position above the
+// PCB top (yappCoordPCB), i.e. getPCB_Z + height above the box bottom
+// (issue #180). The rib spans from the original seam to the relocated seam.
 function addRidgeExtensions(group, p, shell, arrays) {
   const seamZ = p.basePlaneThickness + p.baseWallHeight;
+  const pcb = getPCB(p, shell);
   const protrusion = p.wallThickness * 0.6;
   for (const [face, list] of arrays) {
     for (const r of list || []) {
       const [pos, width, height] = r;
-      const z0 = Math.min(seamZ, height);
-      const z1 = Math.max(seamZ, height);
-      const h = Math.max(z1 - z0, 1);
-      const w = Math.max(width, 2);
+      const zNew = pcb.z + height;
+      const z0 = Math.min(seamZ, zNew);
+      const z1 = Math.max(seamZ, zNew);
+      if (z1 - z0 < 0.05) continue; // seam not relocated by this item
+      const h = z1 - z0;
       const mid = (z0 + z1) / 2;
+      const w = Math.max(width, 2);
       let geo;
       let posV;
       if (face === "front" || face === "back") {

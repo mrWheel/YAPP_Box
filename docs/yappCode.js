@@ -1,9 +1,9 @@
-// fileVersion: [4] - 13-12-2026 - 16:40
+// fileVersion: [5] - 13-12-2026 - 16:49
 // OpenSCAD code export for the interactive manual (issue #168).
 // Serializes the manual's state into the exact syntax YAPP_Template_v3.scad
 // expects, so users can copy the code and paste it into their own program.
 
-import { state, yappConstants } from "./yappState.js?v=16";
+import { state, yappConstants } from "./yappState.js?v=17";
 
 const C = yappConstants;
 

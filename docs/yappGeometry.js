@@ -1,10 +1,10 @@
-// fileVersion: [5] - 12-12-2026 - 23:08
+// fileVersion: [6] - 13-12-2026 - 10:42
 // Simplified 3D geometry builder for the YAPP_Box preview.
 // The box is built as an assembly of opaque slabs (floor, four walls, lid)
 // so faces and contours are clearly visible against the light background.
 
 import * as THREE from "three";
-import { computeShell, getPCB, yappConstants } from "./yappState.js?v=8";
+import { computeShell, getPCB, yappConstants } from "./yappState.js?v=9";
 
 const C = yappConstants;
 
@@ -194,7 +194,7 @@ function addBoxMounts(group, p, shell, mounts) {
   const protrusion = p.wallThickness;
   const z = p.basePlaneThickness + p.baseWallHeight / 2;
   for (const m of mounts || []) {
-    const [pos, screwD, openingAdd, height, face] = m;
+    const [pos, screwD, openingAdd, height, , face] = m;
     const w = Math.max(screwD + openingAdd, 4);
     const h = Math.max(height, 2);
     let geo;
@@ -236,7 +236,7 @@ function addLightTubes(group, p, shell, tubes) {
 function addPushButtons(group, p, shell, buttons) {
   const pcb = getPCB(p, shell);
   for (const b of buttons || []) {
-    const [posx, posy, capL, capW, capR, above, , , , shape] = b;
+    const [posx, posy, capL, capW, capR, above, , , , , shape] = b;
     const h = Math.max(above, 1);
     let geo;
     if (shape === "circle") {
@@ -274,7 +274,7 @@ function cornerPositions(p, posx, posy, corner) {
 function addConnectors(group, p, shell, connectors) {
   const pcb = getPCB(p, shell);
   for (const c of connectors || []) {
-    const [posx, posy, standH, , , , outD, corner] = c;
+    const [posx, posy, standH, , , , outD, , , , corner] = c;
     const h = Math.max(standH, 1);
     const r = Math.max(outD, 2) / 2;
     for (const [x, y] of cornerPositions(p, posx, posy, corner)) {

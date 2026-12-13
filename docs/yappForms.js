@@ -1,7 +1,7 @@
-// fileVersion: [4] - 12-12-2026 - 23:08
+// fileVersion: [5] - 13-12-2026 - 10:42
 // Form builders for the interactive manual pages.
 
-import { state, updateBoxParam, defaultBoxParams, shapeNames, faceNames, yappConstants, notify } from "./yappState.js?v=8";
+import { state, updateBoxParam, defaultBoxParams, shapeNames, faceNames, yappConstants, notify } from "./yappState.js?v=9";
 
 const C = yappConstants;
 
@@ -273,7 +273,9 @@ const cornerOptions = [
 ];
 
 // Field definitions and default elements per feature array. The layouts
-// match the comments in yappState.js and the documented YAPP formats.
+// match the generator's positional parameter order (p(0)..p(n)) as
+// documented in YAPPgenerator_v3.scad; see the layout comments in
+// yappState.js (issue #165).
 export const featureEditors = [
   {
     arrayName: "boxMounts", title: "BoxMounts",
@@ -282,9 +284,10 @@ export const featureEditors = [
       { label: "Screw diameter", index: 1, type: "number" },
       { label: "Opening addition", index: 2, type: "number" },
       { label: "Height", index: 3, type: "number" },
-      { label: "Face", index: 4, type: "select", options: faceOptions },
+      { label: "Fillet radius (0 = auto)", index: 4, type: "number" },
+      { label: "Face", index: 5, type: "select", options: faceOptions },
     ],
-    makeItem: () => [10, 3, 0, 8, "front"],
+    makeItem: () => [10, 3, 0, 8, 0, "front"],
   },
   {
     arrayName: "lightTubes", title: "LightTubes",
@@ -314,9 +317,10 @@ export const featureEditors = [
       { label: "Switch height", index: 6, type: "number" },
       { label: "Switch travel", index: 7, type: "number" },
       { label: "Pole diameter", index: 8, type: "number" },
-      { label: "Shape", index: 9, type: "select", options: shapeOptions },
+      { label: "Height to top of PCB (0 = standoffHeight + pcbThickness)", index: 9, type: "number" },
+      { label: "Shape", index: 10, type: "select", options: shapeOptions },
     ],
-    makeItem: () => [10, 10, 12, 12, 2, 3, 6, 1.2, 0, "rectangle"],
+    makeItem: () => [10, 10, 12, 12, 2, 3, 6, 1.2, 0, 0, "rectangle"],
   },
   {
     arrayName: "connectors", title: "Connectors",
@@ -328,9 +332,12 @@ export const featureEditors = [
       { label: "Screw head diameter", index: 4, type: "number" },
       { label: "Insert diameter", index: 5, type: "number" },
       { label: "Outside diameter", index: 6, type: "number" },
-      { label: "Corner", index: 7, type: "select", options: cornerOptions },
+      { label: "Insert depth (0 = full connector height)", index: 7, type: "number" },
+      { label: "PCB gap (0 = pcbThickness)", index: 8, type: "number" },
+      { label: "Fillet radius (0 = auto)", index: 9, type: "number" },
+      { label: "Corner", index: 10, type: "select", options: cornerOptions },
     ],
-    makeItem: () => [10, 10, 8, 3, 6, 4, 8, "none"],
+    makeItem: () => [10, 10, 8, 3, 6, 4, 8, 0, 0, 0, "none"],
   },
   {
     arrayName: "pcbStands", title: "PcbStands",

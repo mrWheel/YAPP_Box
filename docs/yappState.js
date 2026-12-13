@@ -1,4 +1,4 @@
-// fileVersion: [4] - 12-12-2026 - 23:08
+// fileVersion: [5] - 13-12-2026 - 10:42
 // Central state for the YAPP_Box interactive manual.
 // Mirrors the parameter names and defaults of YAPP_Template_v3.scad.
 
@@ -99,15 +99,24 @@ export function getPCB(p, shell) {
 
 // Reactive state object with a simple subscriber mechanism.
 //
-// Feature array element layouts (simplified versions of the documented
-// YAPP_Template_v3.scad formats; named parameters are stored as plain
-// extra fields because the manual is JS-only):
-//   boxMounts:    [pos, screwDiameter, openingAddition, height, face]
+// Feature array element layouts follow the generator's positional parameter
+// order (p(0)..p(n) as documented in YAPPgenerator_v3.scad); manual-only
+// named arguments are appended after the last positional parameter as plain
+// extra fields because the manual is JS-only. The generator's optional
+// positional parameters are included so the indices never drift (issue #165);
+// a value of 0 means "use the generator's default" for the parameters noted:
+//   boxMounts:    [pos, screwDiameter, openingAddition, height, filletRadius,
+//                  face]                (face = n(a), filletRadius 0 = auto)
 //   lightTubes:   [posx, posy, tubeLength, tubeWidth, tubeWall, gapAbovePcb, type]
 //   pushButtons:  [posx, posy, capLength, capWidth, capRadius, capAboveLid,
-//                  switchHeight, switchTravel, poleDiameter, shape]
+//                  switchHeight, switchTravel, poleDiameter, heightToTopOfPcb,
+//                  shape]               (heightToTopOfPcb 0 = standoffHeight +
+//                  pcbThickness)
 //   connectors:   [posx, posy, standHeight, screwDiameter, screwHeadDiameter,
-//                  insertDiameter, outsideDiameter, corner]
+//                  insertDiameter, outsideDiameter, insertDepth, pcbGap,
+//                  filletRadius, corner] (insertDepth 0 = full connector
+//                  height, pcbGap 0 = pcbThickness, filletRadius 0 = auto,
+//                  corner = n(a))
 //   pcbStands:    [posx, posy, height, gap, diameter, pinDiameter, holeSlack,
 //                  corner]
 //   corner: "none" (prime origin / yappBackLeft) | "allCorners" |

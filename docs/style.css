@@ -1,4 +1,4 @@
-/* fileVersion: [8] - 13-12-2026 - 12:25 */
+/* fileVersion: [9] - 13-12-2026 - 12:35 */
 * { box-sizing: border-box; }
 
 body {
@@ -116,11 +116,16 @@ body {
    page's array(s) as copyable OpenSCAD code. */
 #codePanel {
   /* Sits below the canvas inside the viewport column, so it never grows
-     wider than the 3D view (issue #168 feedback). */
+     wider than the 3D view (issue #168 feedback). Users can drag the top
+     edge to resize the panel (issue #168 feedback). */
   flex: 0 0 auto;
   background: #1e2430;
-  border-top: 1px solid #333a48;
-  max-height: 30vh;
+  border-top: 3px solid #3d7bfd;
+  max-height: 60vh;
+  min-height: 60px;
+  height: 200px;
+  resize: vertical;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
 }
@@ -296,7 +301,7 @@ body {
     min-height: 200px;
   }
 
-  #codePanel { max-height: 24vh; }
+  #codePanel { height: 140px; max-height: 40vh; }
 
   /* Larger touch targets for tabs, buttons and checkboxes. */
   #pageNav button,

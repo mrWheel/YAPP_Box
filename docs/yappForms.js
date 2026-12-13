@@ -1,7 +1,7 @@
-// fileVersion: [5] - 13-12-2026 - 10:42
+// fileVersion: [6] - 13-12-2026 - 11:02
 // Form builders for the interactive manual pages.
 
-import { state, updateBoxParam, defaultBoxParams, shapeNames, faceNames, yappConstants, notify } from "./yappState.js?v=9";
+import { state, updateBoxParam, defaultBoxParams, shapeNames, faceNames, yappConstants, notify } from "./yappState.js?v=10";
 
 const C = yappConstants;
 
@@ -106,7 +106,10 @@ export function buildBoxPage(container) {
 }
 
 // Generic array editor for cutout arrays.
-// Each item: [posX, posY, width, length, radius, shape, depth, angle, enabled]
+// Each item: [posX, posY, width, length, radius, shape, depth, angle,
+//             enabled, polygonDef]
+// polygonDef is a manual-only text field holding the yappPolygonDef point
+// list (generator n(a)); it is only used when shape = yappPolygon.
 export function buildCutoutEditor(container, arrayName, title) {
   const div = document.createElement("div");
   div.className = "array-editor";
@@ -158,6 +161,7 @@ export function buildCutoutEditor(container, arrayName, title) {
       v => { item[5] = parseInt(v); notifyState(); }));
     itemDiv.append(numberRow("Depth", item[6], v => { item[6] = v; notifyState(); }));
     itemDiv.append(numberRow("Angle (deg)", item[7], v => { item[7] = v; notifyState(); }));
+    itemDiv.append(textRow("Polygon points (yappPolygon only)", item[9] || "", v => { item[9] = v; notifyState(); }));
 
     return itemDiv;
   }
@@ -170,7 +174,7 @@ export function buildCutoutEditor(container, arrayName, title) {
   add.textContent = "Add cutout";
   add.className = "btn-add";
   add.addEventListener("click", () => {
-    state[arrayName].push([10, 10, 10, 10, 0, C.yappRectangle, 0, 0, true]);
+    state[arrayName].push([10, 10, 10, 10, 0, C.yappRectangle, 0, 0, true, ""]);
     notify();
     buildCutoutEditor(container, arrayName, title);
   });

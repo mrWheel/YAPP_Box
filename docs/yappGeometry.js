@@ -1,10 +1,10 @@
-// fileVersion: [6] - 13-12-2026 - 10:42
+// fileVersion: [7] - 13-12-2026 - 11:02
 // Simplified 3D geometry builder for the YAPP_Box preview.
 // The box is built as an assembly of opaque slabs (floor, four walls, lid)
 // so faces and contours are clearly visible against the light background.
 
 import * as THREE from "three";
-import { computeShell, getPCB, yappConstants } from "./yappState.js?v=9";
+import { computeShell, getPCB, yappConstants } from "./yappState.js?v=10";
 
 const C = yappConstants;
 
@@ -24,6 +24,27 @@ function roundedRectShape(w, h, r) {
   return s;
 }
 
+// Parse a yappPolygonDef point list from the editor's text field (issue #165).
+// Accepts JSON like "[[-0.5,-0.5],[0,0.5],[0.5,-0.5]]" and a bare point list
+// like "[0,0.5],[0.5,-0.5]" (wrapped automatically). Returns an array of
+// [x, y] pairs, or null when the input is missing or invalid.
+function parsePolygonDef(text) {
+  if (!text) return null;
+  const candidate = String(text).trim();
+  for (const attempt of [candidate, "[" + candidate + "]"]) {
+    let value;
+    try {
+      value = JSON.parse(attempt);
+    } catch (e) {
+      continue;
+    }
+    if (!Array.isArray(value) || value.length < 3) continue;
+    if (!value.every(pt => Array.isArray(pt) && pt.length === 2 && pt.every(n => typeof n === "number" && isFinite(n)))) continue;
+    return value;
+  }
+  return null;
+}
+
 // 2D shape for a cutout given its YAPP parameters.
 // item: [posX, posY, width, length, radius, shape, depth, angle]
 function cutoutShape(item) {
@@ -37,6 +58,30 @@ function cutoutShape(item) {
     const s = new THREE.Shape();
     s.absarc(0, 0, cr, 0, Math.PI * 2, false);
     return s;
+  }
+  if (shape === C.yappRing) {
+    // Annulus: radius = outer radius, length = inner radius (issue #165).
+    const outer = Math.max(r, 0.2);
+    const inner = Math.min(Math.max(l, 0.1), outer - 0.05);
+    const s = new THREE.Shape();
+    s.absarc(0, 0, outer, 0, Math.PI * 2, false);
+    const hole = new THREE.Path();
+    hole.absarc(0, 0, inner, 0, Math.PI * 2, true);
+    s.holes.push(hole);
+    return s;
+  }
+  if (shape === C.yappPolygon) {
+    // Points are normalized to about -0.5..0.5 by convention and scaled by
+    // width/length, as the generator does. Falls back to the rectangle
+    // marker when the definition is missing or invalid.
+    const pts = parsePolygonDef(item[9]);
+    if (pts) {
+      const s = new THREE.Shape();
+      s.moveTo(pts[0][0] * w, pts[0][1] * l);
+      for (let i = 1; i < pts.length; i++) s.lineTo(pts[i][0] * w, pts[i][1] * l);
+      s.closePath();
+      return s;
+    }
   }
   if (shape === C.yappRoundedRect || shape === C.yappCircleWithFlats || shape === C.yappCircleWithKey) {
     return roundedRectShape(w, l, Math.min(r, Math.min(w, l) / 2));
@@ -137,12 +182,21 @@ function buildLid(p, shell, materials) {
 // Place a cutout marker on a face. Cutouts are drawn as thin dark slabs
 // slightly proud of the wall surface so they are clearly visible.
 function addCutoutToFace(group, face, item, p, shell, materials) {
-  const shape = cutoutShape(item);
-  const geo = new THREE.ExtrudeGeometry(shape, { depth: 0.3, bevelEnabled: false, curveSegments: 16 });
-  // Center the shape on its own centroid for predictable placement.
-  geo.computeBoundingBox();
-  const bb = geo.boundingBox;
-  geo.translate(-(bb.min.x + bb.max.x) / 2, -(bb.min.y + bb.max.y) / 2, 0);
+  const isSphere = item[5] === C.yappSphere;
+  const isRing = item[5] === C.yappRing;
+
+  // The sphere cutout is a 3D object, not an extruded 2D shape (issue #165).
+  let geo;
+  if (isSphere) {
+    geo = new THREE.SphereGeometry(Math.max(item[4] || 0, 0.1), 24, 16);
+  } else {
+    const shape = cutoutShape(item);
+    geo = new THREE.ExtrudeGeometry(shape, { depth: 0.3, bevelEnabled: false, curveSegments: 16 });
+    // Center the shape on its own centroid for predictable placement.
+    geo.computeBoundingBox();
+    const bb = geo.boundingBox;
+    geo.translate(-(bb.min.x + bb.max.x) / 2, -(bb.min.y + bb.max.y) / 2, 0);
+  }
 
   const mesh = new THREE.Mesh(geo, materials.cut);
 
@@ -151,37 +205,66 @@ function addCutoutToFace(group, face, item, p, shell, materials) {
   const pcb = getPCB(p, shell);
   let pos = new THREE.Vector3();
   let rot = new THREE.Euler();
+  const normal = new THREE.Vector3();
 
   switch (face) {
     case "front": // X = shellLength plane; cx along Y, cy along Z
       pos.set(shell.shellLength + 0.15, pcb.y + cy, pcb.z + cx);
       rot.set(0, Math.PI / 2, 0);
+      normal.set(1, 0, 0);
       break;
     case "back": // X = 0 plane
       pos.set(-0.15, pcb.y + cy, pcb.z + cx);
       rot.set(0, -Math.PI / 2, 0);
+      normal.set(-1, 0, 0);
       break;
     case "left": // Y = 0 plane; cx along X, cy along Z
       pos.set(pcb.x + cx, -0.15, pcb.z + cy);
       rot.set(Math.PI / 2, 0, 0);
+      normal.set(0, -1, 0);
       break;
     case "right": // Y = shellWidth plane
       pos.set(pcb.x + cx, shell.shellWidth + 0.15, pcb.z + cy);
       rot.set(-Math.PI / 2, 0, 0);
+      normal.set(0, 1, 0);
       break;
     case "base": // Z = 0 plane; cx along X, cy along Y
       pos.set(pcb.x + cx, pcb.y + cy, -0.15);
       rot.set(-Math.PI / 2, 0, 0);
+      normal.set(0, 0, -1);
       break;
     case "lid": // Z = shellHeight plane; shape lies flat, no rotation
       pos.set(pcb.x + cx, pcb.y + cy, shell.shellHeight + 0.15);
       rot.set(0, 0, 0);
+      normal.set(0, 0, 1);
       break;
   }
 
   mesh.position.copy(pos);
-  mesh.rotation.copy(rot);
-  mesh.rotateZ((item[7] || 0) * Math.PI / 180);
+  if (isSphere) {
+    // width (p2) = sphere center distance from the face center; negative
+    // moves the center below (into) the wall, as in the generator.
+    mesh.position.addScaledVector(normal, item[2] || 0);
+  } else {
+    mesh.rotation.copy(rot);
+    mesh.rotateZ((item[7] || 0) * Math.PI / 180);
+    if (isRing && (item[2] || 0) !== 0) {
+      // The ring connectors are bars of remaining material crossing the
+      // ring hole: |width| thick, one bar for positive width, a cross for
+      // negative width. Drawn in the wall colour, slightly in front of the
+      // dark cutout marker.
+      const barGeo = new THREE.BoxGeometry(Math.abs(item[2]), Math.max(item[4] || 0, 0.2) * 2, 0.3);
+      const bar1 = new THREE.Mesh(barGeo, materials.wallOuter);
+      bar1.position.set(0, 0, 0.46);
+      mesh.add(bar1);
+      if (item[2] < 0) {
+        const bar2 = new THREE.Mesh(barGeo, materials.wallOuter);
+        bar2.position.set(0, 0, 0.46);
+        bar2.rotation.z = Math.PI / 2;
+        mesh.add(bar2);
+      }
+    }
+  }
   group.add(mesh);
 }
 

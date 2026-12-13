@@ -1,7 +1,7 @@
-// fileVersion: [7] - 13-12-2026 - 11:17
+// fileVersion: [8] - 13-12-2026 - 11:43
 // Form builders for the interactive manual pages.
 
-import { state, updateBoxParam, defaultBoxParams, shapeNames, faceNames, yappConstants, notify } from "./yappState.js?v=11";
+import { state, updateBoxParam, defaultBoxParams, shapeNames, faceNames, yappConstants, notify } from "./yappState.js?v=12";
 
 const C = yappConstants;
 
@@ -93,8 +93,11 @@ export function buildBoxPage(container) {
 
   container.append(fs);
 
+  // Box-only reset. The global "Reset to defaults" button (all arrays plus
+  // box parameters) lives in the tab bar and is handled in main.js (issue
+  // #173).
   const reset = document.createElement("button");
-  reset.textContent = "Reset to defaults";
+  reset.textContent = "Reset box parameters";
   reset.className = "btn-add";
   reset.addEventListener("click", () => {
     state.box = { ...defaultBoxParams };

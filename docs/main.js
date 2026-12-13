@@ -1,13 +1,13 @@
-// fileVersion: [7] - 13-12-2026 - 11:17
+// fileVersion: [8] - 13-12-2026 - 11:43
 // Main entry point: sets up Three.js viewport, page navigation and forms.
 
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 // Nested imports carry the same ?v= cache-busting version as index.html so
 // deployments always reach the browser (issue #157).
-import { state, subscribe, computeShell } from "./yappState.js?v=11";
-import { buildBoxPreview } from "./yappGeometry.js?v=11";
-import { buildBoxPage, buildCutoutEditor, buildControlPage, buildFeatureEditor, featureEditors } from "./yappForms.js?v=11";
+import { state, subscribe, computeShell, resetToDefaults, loadStateFromCookie } from "./yappState.js?v=12";
+import { buildBoxPreview } from "./yappGeometry.js?v=12";
+import { buildBoxPage, buildCutoutEditor, buildControlPage, buildFeatureEditor, featureEditors } from "./yappForms.js?v=12";
 
 // --- Three.js setup ---
 const container = document.getElementById("canvasContainer");
@@ -89,8 +89,14 @@ function updatePreview() {
     showPcb: document.getElementById("chkPcb").checked,
   });
   scene.add(boxGroup);
+}
 
-  // Fit camera to box (or to base + lid when shown side by side)
+// Fit the camera to the current box (or to base + lid when shown side by
+// side). Called on initial load and from "Reset view", but NOT on every
+// parameter change, so editing the box no longer moves the camera (issue
+// #173).
+function fitCameraToBox() {
+  const shell = computeShell(state.box);
   const sideBySide = state.box.showSideBySide;
   const centerY = sideBySide ? shell.shellWidth + 10 : shell.shellWidth / 2;
   const center = new THREE.Vector3(shell.shellLength / 2, centerY, shell.shellHeight / 2);
@@ -160,7 +166,10 @@ const faceNav = document.createElement("div");
 faceNav.className = "sub-nav";
 const faceContent = document.createElement("div");
 
+let currentCutoutFace = 0;
+
 function showCutoutFace(index) {
+  currentCutoutFace = index;
   for (let i = 0; i < faceNav.children.length; i++) {
     faceNav.children[i].classList.toggle("active", i === index);
   }
@@ -216,8 +225,32 @@ for (const editor of featureEditors) {
 
 buildControlPage(document.getElementById("page-control"));
 
+// Rebuild every form from the current state (after a reset).
+function rebuildAllPages() {
+  buildBoxPage(document.getElementById("page-box"));
+  showCutoutFace(currentCutoutFace);
+  for (const editor of featureEditors) {
+    const container = document.getElementById(featurePages[editor.arrayName]);
+    const heading = container.querySelector("h2");
+    container.innerHTML = "";
+    container.append(heading);
+    buildFeatureEditor(container, editor.arrayName, editor.title, editor.fields, editor.makeItem);
+  }
+  buildControlPage(document.getElementById("page-control"));
+}
+
+// Global "Reset to defaults" button (issue #173).
+const globalReset = document.createElement("button");
+globalReset.textContent = "Reset to defaults";
+globalReset.className = "btn-add";
+globalReset.addEventListener("click", () => {
+  resetToDefaults();
+  rebuildAllPages();
+});
+document.getElementById("pageNav").append(globalReset);
+
 // --- Viewport controls ---
-document.getElementById("btnResetView").addEventListener("click", updatePreview);
+document.getElementById("btnResetView").addEventListener("click", fitCameraToBox);
 for (const id of ["chkWireframe", "chkLid", "chkBase", "chkPcb"]) {
   document.getElementById(id).addEventListener("change", updatePreview);
 }
@@ -233,6 +266,10 @@ window.addEventListener("resize", () => {
   renderer.setSize(container.clientWidth, container.clientHeight);
 });
 
-// Initial render
+// Initial render: restore the saved state first, then rebuild the forms
+// from it so the page reload shows all previously entered data (issue #173).
+loadStateFromCookie();
+rebuildAllPages();
 showPage("page-box");
 updatePreview();
+fitCameraToBox();

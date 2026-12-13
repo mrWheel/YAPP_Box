@@ -1,4 +1,4 @@
-/* fileVersion: [4] - 12-12-2026 - 20:54 */
+/* fileVersion: [5] - 13-12-2026 - 11:17 */
 * { box-sizing: border-box; }
 
 body {
@@ -14,7 +14,9 @@ body {
   display: grid;
   grid-template-rows: auto 1fr;
   grid-template-columns: 340px 1fr;
+  /* dvh tracks the mobile browser chrome (address bar); 100vh is the fallback. */
   height: 100vh;
+  height: 100dvh;
 }
 
 #tabBar {
@@ -211,10 +213,59 @@ body {
   margin-bottom: 6px;
 }
 
+/* Small screens (phones and tablets): stack the form above the 3D view
+   and adapt the controls for touch input (issue #171). */
 @media (max-width: 900px) {
   #app {
-    grid-template-columns: 1fr;
+    /* minmax(0, ...) keeps the track at the container width even when an
+       item's min-content is wider, so the page never scrolls sideways. */
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto auto 1fr;
   }
   #content { max-height: 40vh; }
+
+  /* The viewport controls become a static bar above the canvas instead of
+     an overlay, so they never cover the 3D view on small screens. */
+  #viewport {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  #viewportControls {
+    position: static;
+    border-radius: 0;
+    box-shadow: none;
+    font-size: 14px;
+  }
+  #canvasContainer {
+    flex: 1;
+    /* Keep the 3D view usable even on short screens. */
+    min-height: 200px;
+  }
+
+  /* Larger touch targets for tabs, buttons and checkboxes. */
+  #pageNav button,
+  .sub-nav button { padding: 10px 14px; font-size: 14px; }
+  #viewportControls button { padding: 8px 14px; }
+  #viewportControls input[type="checkbox"] { width: 18px; height: 18px; }
+  .btn-add { padding: 10px 16px; font-size: 14px; }
+
+  /* 16px inputs prevent iOS Safari from zooming the page when focused. */
+  .param-row input[type="number"],
+  .param-row input[type="text"],
+  .param-row select { font-size: 16px; }
+}
+
+/* Phones: put the label above the input so fields get the full width. */
+@media (max-width: 600px) {
+  .param-row,
+  .array-item .param-row {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
+}
+
+/* Landscape phones: give the 3D view more vertical room. */
+@media (max-width: 900px) and (orientation: landscape) {
+  #content { max-height: 30vh; }
 }

@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Test #193</title>
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
+</script>
+</head>
+<body>
+<pre id="out">RUNNING</pre>
+<script>
+window.addEventListener("error", e => {
+  document.getElementById("out").textContent = "ERROR: " + e.message + "\n" + (e.error && e.error.stack || "");
+});
+</script>
+<script type="module">
+import * as THREE from "three";
+import { defaultState } from "./yappStateDefaults.js?v=18";
+import { computeShell } from "./yappState.js?v=18";
+import { buildBoxPreview } from "./yappGeometry.js?v=18";
+
+const lines = [];
+let fails = 0;
+function check(name, cond, detail) {
+  lines.push(`${cond ? "PASS" : "FAIL"} ${name}${detail ? " :: " + detail : ""}`);
+  if (!cond) fails++;
+}
+function near(a, b, eps = 0.01) { return Math.abs(a - b) <= eps; }
+
+const s = defaultState();
+s.box.showSideBySide = false;
+s.box.onLidGap = 0;
+const shell = computeShell(s.box);
+const outerHex = new THREE.Color(s.box.outerColor).getHex();
+const innerHex = new THREE.Color(s.box.innerColor).getHex();
+
+// --- Base floor: bottom cap = outer colour, top cap = inner colour ---
+{
+  const g = buildBoxPreview(s, { showBase: true, showLid: false, showPcb: false });
+  let floor = null;
+  g.traverse(obj => {
+    if (obj.isMesh && obj.geometry.type === "ExtrudeGeometry" && Array.isArray(obj.material)) {
+      const b = new THREE.Box3().setFromObject(obj);
+      if (near(b.min.z, 0) && near(b.max.z, s.box.basePlaneThickness) &&
+          near(b.max.x - b.min.x, shell.shellLength, 0.01)) floor = obj;
+    }
+  });
+  check("floor found", !!floor);
+  if (floor) {
+    check("floor has 3 material groups", floor.material.length === 3, String(floor.material.length));
+    check("floor bottom cap = outer colour", floor.material[0].color.getHex() === outerHex,
+      floor.material[0].color.getHexString());
+    check("floor top cap = inner colour", floor.material[1].color.getHex() === innerHex,
+      floor.material[1].color.getHexString());
+    check("floor sides = outer colour", floor.material[2].color.getHex() === outerHex);
+    // Every vertex must belong to exactly one group (non-indexed geometry).
+    const covered = floor.geometry.groups.reduce((sum, gr) => sum + gr.count, 0);
+    check("floor groups cover all vertices", covered === floor.geometry.attributes.position.count,
+      covered + " vs " + floor.geometry.attributes.position.count);
+    check("floor vertex count multiple of 3", floor.geometry.attributes.position.count % 3 === 0);
+  }
+}
+
+// --- Lid slab: bottom cap = inner colour, top cap = outer colour ---
+{
+  const g = buildBoxPreview(s, { showBase: false, showLid: true, showPcb: false });
+  let lid = null;
+  g.traverse(obj => {
+    if (obj.isMesh && obj.geometry.type === "ExtrudeGeometry" && Array.isArray(obj.material)) {
+      const b = new THREE.Box3().setFromObject(obj);
+      if (near(b.max.z, shell.shellHeight) && near(b.max.x - b.min.x, shell.shellLength, 0.01)) lid = obj;
+    }
+  });
+  check("lid slab found", !!lid);
+  if (lid) {
+    check("lid has 3 material groups", lid.material.length === 3, String(lid.material.length));
+    check("lid bottom cap = inner colour", lid.material[0].color.getHex() === innerHex,
+      lid.material[0].color.getHexString());
+    check("lid top cap = outer colour", lid.material[1].color.getHex() === outerHex);
+    check("lid sides = outer colour", lid.material[2].color.getHex() === outerHex);
+  }
+}
+
+// --- Geometry integrity: no NaN positions after regrouping ---
+{
+  const g = buildBoxPreview(s, { showBase: true, showLid: true, showPcb: false });
+  let nanFound = false;
+  g.traverse(obj => {
+    if (obj.isMesh) {
+      const pos = obj.geometry.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        if (!isFinite(pos.getX(i)) || !isFinite(pos.getY(i)) || !isFinite(pos.getZ(i))) nanFound = true;
+      }
+    }
+  });
+  check("no NaN positions", !nanFound);
+}
+
+lines.push(fails === 0 ? "ALL PASS" : `${fails} FAILURES`);
+document.getElementById("out").textContent = lines.join("\n");
+</script>
+</body>
+</html>

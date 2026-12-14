@@ -1,9 +1,9 @@
-// fileVersion: [9] - 14-12-2026 - 18:40
+// fileVersion: [10] - 14-12-2026 - 19:25
 // OpenSCAD code export for the interactive manual (issue #168).
 // Serializes the manual's state into the exact syntax YAPP_Template_v3.scad
 // expects, so users can copy the code and paste it into their own program.
 
-import { state, yappConstants } from "./yappState.js?v=19";
+import { state, yappConstants, boxMountFaces, boxMountFilletRadius } from "./yappState.js?v=20";
 
 const C = yappConstants;
 
@@ -112,6 +112,45 @@ function formatCutoutItem(item) {
   return "  [" + values.join(", ") + "]";
 }
 
+// Face tokens for the boxMounts n(a) argument (issue #195).
+const boxMountFaceTokens = {
+  left: "yappLeft",
+  right: "yappRight",
+  front: "yappFront",
+  back: "yappBack",
+};
+
+// Export one boxMount item: positional p(0)-p(4) plus the named arguments
+// n(a)-n(e) in the forms the generator scans for (bare sentinel tokens).
+// p(0) keeps its [pos, offset] vector form when an offset is set; trailing
+// positional zeros are trimmed, named arguments are never trimmed. The faces
+// and the fillet radius are read with the generator's tolerance (boxMountFaces
+// / boxMountFilletRadius), so a face sentinel in the filletRadius slot is
+// exported as a named argument instead of a positional one.
+function formatBoxMountItem(item) {
+  const values = [];
+  if (Array.isArray(item[0])) {
+    values.push(`[${formatValue(item[0][0])}, ${formatValue(item[0][1] || 0)}]`);
+  } else {
+    values.push(formatValue(item[0]));
+  }
+  for (let i = 1; i < 4; i++) values.push(formatValue(item[i]));
+  values.push(formatValue(boxMountFilletRadius(item)));
+  while (values.length > 1 && values[values.length - 1] === "0") values.pop();
+  for (const face of boxMountFaces(item)) values.push(boxMountFaceTokens[face] || face);
+  if (item[6] === true) values.push("yappNoFillet");
+  if (item[7] === "lid") values.push("yappLid");
+  if (item[8] === true) values.push("yappCenter");
+  if (item[9] === true) values.push("yappAltOrigin");
+  return "  [" + values.join(", ") + "]";
+}
+
+export function exportBoxMounts(items) {
+  if (!items || items.length === 0) return "boxMounts = [];";
+  const lines = items.map(formatBoxMountItem);
+  return `boxMounts =\n[\n${lines.join(",\n")}\n];`;
+}
+
 export function exportCutouts(name, items) {
   if (!items || items.length === 0) return `${name} = [];`;
   const lines = items.map(item => formatCutoutItem(item));
@@ -149,7 +188,7 @@ export function exportForPage(pageId, cutoutArrayName) {
     case "page-cutouts":
       return exportCutouts(cutoutArrayName, state[cutoutArrayName]);
     case "page-boxmounts":
-      return exportArray("boxMounts", state.boxMounts, 5);
+      return exportBoxMounts(state.boxMounts);
     case "page-lighttubes":
       return exportArray("lightTubes", state.lightTubes, 7);
     case "page-pushbuttons":

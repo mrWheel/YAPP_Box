@@ -1,4 +1,4 @@
-// fileVersion: [16] - 14-12-2026 - 15:45
+// fileVersion: [17] - 14-12-2026 - 19:25
 // Simplified 3D geometry builder for the YAPP_Box preview.
 // The box is built as an assembly of opaque slabs (floor, four walls, lid)
 // so faces and contours are clearly visible against the light background.
@@ -7,7 +7,7 @@
 import * as THREE from "three";
 import { Brush, Evaluator, SUBTRACTION, INTERSECTION } from "three-bvh-csg";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { computeShell, getPCB, yappConstants, boxStyles } from "./yappState.js?v=19";
+import { computeShell, getPCB, yappConstants, boxStyles, boxMountFaces } from "./yappState.js?v=20";
 
 const C = yappConstants;
 
@@ -895,29 +895,119 @@ function minOutside(ins, outs) {
   return v >= outs ? v : outs;
 }
 
-// Mounting tabs on the outside of the walls.
-// Generator (printBoxMounts/oneMount, YAPPgenerator_v3.scad): the tab is
-// anchored at the bottom of the box (z = 0) and protrudes 2 x screwDiameter
-// beyond the wall (bmYpos = -2 * screwDiameter) (issue #179).
-function addBoxMounts(group, p, shell, mounts) {
+// Mounting tabs on the outside of the walls (issue #195). The preview draws
+// the generator's tab shape (printBoxMounts/oneMount, YAPPgenerator_v3.scad:
+// 985): a rounded tab protruding from the wall with the slot hole cut
+// through it. The slot runs along the wall when p(2) >= 0 (0 = circular
+// hole) and across the wall when p(2) < 0. Simplifications compared to the
+// generator: the fillet is not drawn, and the across-wall slot keeps the tab
+// long enough to contain the hole instead of trimming it at the wall.
+// yappCenter shifts the slot so its centre lands on the position; yappAltOrigin
+// mirrors the position on the Back and Right faces; lid mounts hang from the
+// top of the lid. Base mounts sit on the box bottom (z = 0), as before.
+// Rounded rectangle outline in the XY plane (the tab footprint).
+function boxMountTabShape(x0, x1, y0, y1, r) {
+  const shape = new THREE.Shape();
+  shape.moveTo(x0 + r, y0);
+  shape.lineTo(x1 - r, y0);
+  shape.absarc(x1 - r, y0 + r, r, -Math.PI / 2, 0, false);
+  shape.lineTo(x1, y1 - r);
+  shape.absarc(x1 - r, y1 - r, r, 0, Math.PI / 2, false);
+  shape.lineTo(x0 + r, y1);
+  shape.absarc(x0 + r, y1 - r, r, Math.PI / 2, Math.PI, false);
+  shape.lineTo(x0, y0 + r);
+  shape.absarc(x0 + r, y0 + r, r, Math.PI, Math.PI * 1.5, false);
+  return shape;
+}
+
+// Capsule (slot) hole outline around two [x, y] hole centres.
+function capsuleHolePath(a, b, radius) {
+  const path = new THREE.Path();
+  const ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
+  path.absarc(a[0], a[1], radius, ang + Math.PI / 2, ang + Math.PI * 1.5, false);
+  path.absarc(b[0], b[1], radius, ang - Math.PI / 2, ang + Math.PI / 2, false);
+  path.closePath();
+  return path;
+}
+
+// Single circular hole outline.
+function circleHolePath(c, radius) {
+  const path = new THREE.Path();
+  path.absarc(c[0], c[1], radius, 0, Math.PI * 2, false);
+  return path;
+}
+
+// Tab outline + slot hole for one face, in world XY coordinates (the tab is
+// a horizontal plate; the slot is cut vertically through it).
+function buildBoxMountGeometry(face, shell, pos, off, screwD, wAdd, center, altOrigin, height) {
+  const alongIsY = face === "front" || face === "back";
+  const wallLen = alongIsY ? shell.shellWidth : shell.shellLength;
+  const horizontal = wAdd >= 0;
+  const sep = Math.max(Math.min(horizontal ? wAdd : -wAdd, wallLen - 4 * screwD), 0);
+  // Slot hole centres, measured as a distance from the wall face.
+  let d1, d2, protrusion;
+  if (horizontal) {
+    d1 = d2 = screwD + Math.max(off, 0);
+    protrusion = 2 * screwD + Math.max(off, 0);
+  } else {
+    d1 = screwD / 2 + 0.4;
+    d2 = d1 + sep;
+    protrusion = d2 + screwD / 2 + 0.4;
+  }
+  // Position along the wall: p(0) marks the left screw unless yappCenter
+  // shifts the slot centre onto the position (generator oneMount).
+  let along = horizontal ? (center ? pos : pos + sep / 2) : pos;
+  if (altOrigin && (face === "back" || face === "right")) along = wallLen - along;
+  const tabAlong = horizontal ? sep + 2 * screwD : 2 * screwD;
+  const rc = Math.max(Math.min(screwD, tabAlong / 2 - 0.15, protrusion / 2 - 0.15), 0.2);
+
+  // Map (along, radial) coordinates to world X/Y for each face.
+  const toWorld = (a, r) => {
+    if (face === "front") return [shell.shellLength + r, a];
+    if (face === "back") return [-r, a];
+    if (face === "left") return [a, -r];
+    return [a, shell.shellWidth + r];
+  };
+  const c0 = toWorld(along - tabAlong / 2, 0);
+  const c1 = toWorld(along + tabAlong / 2, 0);
+  const c2 = toWorld(along + tabAlong / 2, protrusion);
+  const c3 = toWorld(along - tabAlong / 2, protrusion);
+  const xs = [c0[0], c1[0], c2[0], c3[0]];
+  const ys = [c0[1], c1[1], c2[1], c3[1]];
+  const shape = boxMountTabShape(Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys), rc);
+
+  // Slot hole: two circles joined by a capsule, or a single circle when the
+  // opening addition is 0.
+  const hr = screwD / 2;
+  if (horizontal) {
+    const h1 = toWorld(along - (sep / 2), d1);
+    const h2 = toWorld(along + (sep / 2), d1);
+    shape.holes.push(sep > 0 ? capsuleHolePath(h1, h2, hr) : circleHolePath(h1, hr));
+  } else {
+    const h1 = toWorld(along, d1);
+    const h2 = toWorld(along, d2);
+    shape.holes.push(sep > 0 ? capsuleHolePath(h1, h2, hr) : circleHolePath(h1, hr));
+  }
+  return new THREE.ExtrudeGeometry(shape, { depth: height, bevelEnabled: false });
+}
+
+function addBoxMounts(group, p, shell, mounts, part) {
   for (const m of mounts || []) {
-    const [pos, screwD, openingAdd, height, , face] = m;
-    const protrusion = Math.max(screwD * 2, 1);
-    const w = Math.max(screwD + openingAdd, 4);
-    const h = Math.max(height, 2);
-    const z = h / 2; // tab spans z = 0 .. height, anchored at the box bottom
-    let geo;
-    let posV;
-    if (face === "front" || face === "back") {
-      geo = new THREE.BoxGeometry(protrusion, w, h);
-      posV = new THREE.Vector3(face === "front" ? shell.shellLength + protrusion / 2 : -protrusion / 2, pos, z);
-    } else {
-      geo = new THREE.BoxGeometry(w, protrusion, h);
-      posV = new THREE.Vector3(pos, face === "left" ? -protrusion / 2 : shell.shellWidth + protrusion / 2, z);
+    const mountPart = m[7] === "lid" ? "lid" : "base";
+    if (mountPart !== (part || "base")) continue;
+    const pos0 = Array.isArray(m[0]) ? m[0][0] : m[0];
+    const off = (Array.isArray(m[0]) && m[0][1]) || 0;
+    const screwD = Math.max(m[1] || 0, 0.5);
+    const wAdd = m[2] || 0;
+    const h = Math.max(m[3] || 1, 0.5);
+    const z0 = mountPart === "lid" ? shell.shellHeight - h : 0;
+    for (const face of boxMountFaces(m)) {
+      const geo = buildBoxMountGeometry(face, shell, pos0 || 0, off, screwD, wAdd,
+        m[8] === true, m[9] === true, h);
+      const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x888888 }));
+      mesh.position.z = z0;
+      group.add(mesh);
     }
-    const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x888888 }));
-    mesh.position.copy(posV);
-    group.add(mesh);
   }
 }
 
@@ -1380,7 +1470,7 @@ export function buildBoxPreview(state, options = {}) {
     }
     addPcbStands(baseGroup, p, shell, state.pcbStands);
     addConnectors(baseGroup, p, shell, state.connectors);
-    addBoxMounts(baseGroup, p, shell, state.boxMounts);
+    addBoxMounts(baseGroup, p, shell, state.boxMounts, "base");
     addSnapJoins(baseGroup, p, shell, state.snapJoins);
     addImagesPlane(baseGroup, p, shell, (state.imagesPlane || []).filter(i => i[4] !== "lid"));
     addRidgeExtensions(baseGroup, p, shell, [
@@ -1402,6 +1492,7 @@ export function buildBoxPreview(state, options = {}) {
     addLightTubes(lidGroup, p, shell, state.lightTubes);
     addPushButtons(lidGroup, p, shell, state.pushButtons);
     addDisplayMounts(lidGroup, p, shell, state.displayMounts);
+    addBoxMounts(lidGroup, p, shell, state.boxMounts, "lid");
     addImagesPlane(lidGroup, p, shell, (state.imagesPlane || []).filter(i => i[4] === "lid"));
     addLabels(lidGroup, p, shell, (state.labelsPlane || []).filter(l => l[4] === "lid"));
 

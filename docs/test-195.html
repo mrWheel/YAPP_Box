@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Test #195</title>
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
+  "three-bvh-csg": "https://cdn.jsdelivr.net/npm/three-bvh-csg@0.0.16/src/index.js",
+  "three-mesh-bvh": "https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.7.3/src/index.js" } }
+</script>
+</head>
+<body>
+<pre id="out">RUNNING</pre>
+<script>
+window.addEventListener("error", e => {
+  document.getElementById("out").textContent = "ERROR: " + e.message + "\n" + (e.error && e.error.stack || "");
+});
+</script>
+<script type="module">
+import * as THREE from "three";
+import { defaultState } from "./yappStateDefaults.js?v=20";
+import { state, computeShell, yappConstants as C } from "./yappState.js?v=20";
+import { buildBoxPreview } from "./yappGeometry.js?v=20";
+import { buildFeatureEditor, featureEditors } from "./yappForms.js?v=20";
+import { exportForPage } from "./yappCode.js?v=20";
+
+const lines = [];
+let fails = 0;
+function check(name, cond, detail) {
+  lines.push(`${cond ? "PASS" : "FAIL"} ${name}${detail ? " :: " + detail : ""}`);
+  if (!cond) fails++;
+}
+function near(a, b, eps = 0.35) { return Math.abs(a - b) <= eps; }
+
+const dummyCam = new THREE.PerspectiveCamera();
+function makeRay(o, d) { const r = new THREE.Raycaster(o, d); r.camera = dummyCam; return r; }
+function visibleHits(group, ray) {
+  return ray.intersectObject(group, true).filter(h => h.object.visible);
+}
+function mountMeshes(group) {
+  const found = [];
+  group.traverse(o => {
+    if (o.isMesh && o.visible && o.material && o.material.color && o.material.color.getHex() === 0x888888) found.push(o);
+  });
+  return found;
+}
+
+const s = defaultState();
+const shell = computeShell(s.box);
+
+// --- 1. editor: Add boxMount produces the 10-element default (issue #195) ---
+{
+  const editor = featureEditors.find(e => e.arrayName === "boxMounts");
+  state.boxMounts = [];
+  const container = document.createElement("div");
+  buildFeatureEditor(container, editor.arrayName, editor.title, editor.fields, editor.makeItem);
+  container.querySelector(".btn-add").click();
+  const item = state.boxMounts[0];
+  check("editor: 10-element default", Array.isArray(item) && item.length === 10, String(item && item.length));
+  check("editor: faces array default", Array.isArray(item[5]) && item[5][0] === "front", JSON.stringify(item[5]));
+  check("editor: base part default", item[7] === "base", String(item[7]));
+  // The multi-face checkbox group renders one checkbox per face.
+  const boxes = container.querySelectorAll(".param-row input[type=checkbox]");
+  check("editor: face checkboxes", boxes.length >= 4, String(boxes.length));
+}
+
+// --- 2. export: named args and vector position in generator form ---
+{
+  state.boxMounts = [[[70, 10], 3, 10, 3, 0, ["front", "left"], true, "lid", true, true]];
+  const code = exportForPage("page-boxmounts");
+  check("export: vector position", code.includes("[70, 10]"), code.slice(0, 90));
+  check("export: trailing zero trimmed", code.includes("[70, 10], 3, 10, 3, yappFront"), code.slice(0, 90));
+  check("export: multi-face", code.includes("yappFront, yappLeft"));
+  check("export: n(b)", code.includes("yappNoFillet"));
+  check("export: n(c)", code.includes("yappLid"));
+  check("export: n(d)", code.includes("yappCenter"));
+  check("export: n(e)", code.includes("yappAltOrigin"));
+}
+
+// --- 3. export: legacy single-string face still exports ---
+{
+  state.boxMounts = [[10, 3, 0, 8, 0, "front"]];
+  const code = exportForPage("page-boxmounts");
+  check("export: legacy string face", code.includes("[10, 3, 0, 8, yappFront]"), code);
+}
+
+// --- 4. preview: slot hole is a real hole, not a solid block ---
+{
+  const st = defaultState();
+  st.box.showSideBySide = false;
+  st.boxMounts = [[10, 3, 3, 3, 0, ["front"]]];
+  const g = buildBoxPreview(st, { showBase: true, showLid: false, showPcb: false });
+  check("preview: one tab mesh", mountMeshes(g).length === 1, String(mountMeshes(g).length));
+  // The slot is cut vertically through the tab: a top-down ray at the slot
+  // centre passes through the hole, while the outer rim stays solid.
+  const down = makeRay(new THREE.Vector3(shell.shellLength + 3, 11.5, 20), new THREE.Vector3(0, 0, -1));
+  const hole = visibleHits(g, down);
+  check("preview: slot hole open", hole.length === 0, String(hole.length));
+  const rim = visibleHits(g, makeRay(new THREE.Vector3(shell.shellLength + 5.2, 11.5, 20), new THREE.Vector3(0, 0, -1)));
+  check("preview: rim solid", rim.length > 0 && rim[0].point.z > 2.9,
+    rim.length ? rim[0].point.z.toFixed(2) : "none");
+  // At the rounded corner the tab footprint is cut back: the same rim ray
+  // misses there.
+  const corner = visibleHits(g, makeRay(new THREE.Vector3(shell.shellLength + 5.2, 7.3, 20), new THREE.Vector3(0, 0, -1)));
+  check("preview: rounded corner", corner.length === 0, String(corner.length));
+}
+
+// --- 5. preview: circular hole when the opening addition is 0 ---
+{
+  const st = defaultState();
+  st.box.showSideBySide = false;
+  st.boxMounts = [[10, 3, 0, 3, 0, ["front"]]];
+  const g = buildBoxPreview(st, { showBase: true, showLid: false, showPcb: false });
+  const centre = visibleHits(g, makeRay(new THREE.Vector3(shell.shellLength + 3, 10, 20), new THREE.Vector3(0, 0, -1)));
+  check("preview: circular hole open", centre.length === 0, String(centre.length));
+  const side = visibleHits(g, makeRay(new THREE.Vector3(shell.shellLength + 5, 10, 20), new THREE.Vector3(0, 0, -1)));
+  check("preview: tab solid beside hole", side.length > 0 && side[0].point.z > 2.9,
+    side.length ? side[0].point.z.toFixed(2) : "none");
+}
+
+// --- 6. preview: multi-face and legacy string face ---
+{
+  const st = defaultState();
+  st.box.showSideBySide = false;
+  st.boxMounts = [[10, 3, 3, 3, 0, ["front", "back"]], [20, 3, 3, 3, 0, "left"]];
+  const g = buildBoxPreview(st, { showBase: true, showLid: false, showPcb: false });
+  check("preview: multi-face meshes", mountMeshes(g).length === 3, String(mountMeshes(g).length));
+}
+
+// --- 7. preview: lid mount hangs from the lid top ---
+{
+  const st = defaultState();
+  st.box.showSideBySide = false;
+  st.boxMounts = [[10, 3, 3, 3, 0, ["front"], false, "lid", false, false]];
+  const g = buildBoxPreview(st, { showBase: true, showLid: true, showPcb: false });
+  const meshes = mountMeshes(g);
+  check("preview: lid mesh present", meshes.length === 1, String(meshes.length));
+  check("preview: lid mesh at lid top", meshes.length === 1 && near(meshes[0].position.z, shell.shellHeight - 3, 0.01),
+    meshes.length ? String(meshes[0].position.z) : "none");
+}
+
+// --- 8. preview: offset vector and altOrigin mirroring ---
+{
+  const st = defaultState();
+  st.box.showSideBySide = false;
+  st.boxMounts = [[[70, 10], 3, 6, 3, 0, ["front"]]];
+  const g = buildBoxPreview(st, { showBase: true, showLid: false, showPcb: false });
+  const box = new THREE.Box3().setFromObject(mountMeshes(g)[0]);
+  check("preview: offset extends tab", box.max.x > shell.shellLength + 15, box.max.x.toFixed(2));
+
+  const st2 = defaultState();
+  st2.box.showSideBySide = false;
+  st2.boxMounts = [[10, 3, 3, 3, 0, ["back"]], [10, 3, 3, 3, 0, ["back"], false, "base", false, true]];
+  const g2 = buildBoxPreview(st2, { showBase: true, showLid: false, showPcb: false });
+  const b1 = new THREE.Box3().setFromObject(mountMeshes(g2)[0]);
+  const b2 = new THREE.Box3().setFromObject(mountMeshes(g2)[1]);
+  const c1 = (b1.min.y + b1.max.y) / 2, c2 = (b2.min.y + b2.max.y) / 2;
+  check("preview: altOrigin mirrors on back", near(c1 + c2, shell.shellWidth, 0.5),
+    `${c1.toFixed(2)} + ${c2.toFixed(2)}`);
+}
+
+// --- 9. generator-style element: face sentinel in the filletRadius slot ---
+{
+  state.boxMounts = [[13, 3, 3, 3, C.yappFront]];
+  const code = exportForPage("page-boxmounts");
+  check("export: sentinel slot as named arg", code.includes("[13, 3, 3, 3, yappFront]"), code);
+  const st = defaultState();
+  st.box.showSideBySide = false;
+  st.boxMounts = [[13, 3, 3, 3, C.yappFront]];
+  const g = buildBoxPreview(st, { showBase: true, showLid: false, showPcb: false });
+  check("preview: sentinel face drawn", mountMeshes(g).length === 1, String(mountMeshes(g).length));
+}
+
+// --- 10. wireframe smoke ---
+{
+  const st = defaultState();
+  st.boxMounts = [[10, 3, 3, 3, 0, ["front", "left"]]];
+  const g = buildBoxPreview(st, { wireframe: true, showBase: true, showLid: false, showPcb: false });
+  let meshes = 0;
+  g.traverse(o => { if (o.isMesh && o.visible) meshes++; });
+  check("wireframe: meshes built", meshes > 0, String(meshes));
+}
+
+lines.push(fails === 0 ? "ALL PASS" : `${fails} FAILURES`);
+document.getElementById("out").textContent = lines.join("\n");
+</script>
+</body>
+</html>

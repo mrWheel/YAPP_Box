@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Test #165</title>
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
+</script>
+</head>
+<body>
+<pre id="out">RUNNING</pre>
+<script type="module">
+import * as THREE from "three";
+import { state, computeShell, yappConstants as C } from "./yappState.js?v=18";
+import { buildBoxPreview } from "./yappGeometry.js?v=18";
+
+const lines = [];
+let fails = 0;
+function check(name, cond, detail) {
+  lines.push(`${cond ? "PASS" : "FAIL"} ${name}${detail ? " :: " + detail : ""}`);
+  if (!cond) fails++;
+}
+function near(a, b, eps = 0.01) { return Math.abs(a - b) <= eps; }
+
+const p = state.box;
+p.showSideBySide = false;
+p.onLidGap = 0;
+const shell = computeShell(p);
+
+for (const k of Object.keys(state)) {
+  if (Array.isArray(state[k])) state[k] = [];
+}
+
+// Cutout marker meshes use the shared "cut" material (color 0x44506a).
+function cutMeshes(group) {
+  const found = [];
+  group.traverse(obj => {
+    if (obj.isMesh && obj.material && obj.material.color &&
+        obj.material.color.getHex() === 0x44506a) found.push(obj);
+  });
+  return found;
+}
+
+// --- yappFromInside: marker starts inside the wall, not proud of it ---
+state.cutoutsFront = [];
+{
+  p.showSideBySide = false;
+  const base = [10, 10, 8, 8, 0, C.yappRectangle, 0, 0, true];
+  state.cutoutsFront = [[...base, ""], [...base, "", C.yappFromInside]];
+  const g = buildBoxPreview(state, { showBase: true, showLid: false, showPcb: false });
+  const meshes = cutMeshes(g);
+  check("fromInside: two cut meshes", meshes.length === 2, String(meshes.length));
+  if (meshes.length === 2) {
+    const xs = meshes.map(m => {
+      const b = new THREE.Box3().setFromObject(m);
+      return b.min.x;
+    });
+    // Default marker is proud of the outer face (min.x > shellLength);
+    // fromInside marker spans inward from the inner face (min.x <= shellLength - wallThickness + eps).
+    const [a, b2] = xs;
+    check("fromInside: default proud of wall", Math.max(a, b2) > shell.shellLength);
+    check("fromInside: flipped marker inside wall", Math.min(a, b2) < shell.shellLength - p.wallThickness + 0.01);
+  }
+}
+
+// --- yappThroughLid: connector hangs from the lid instead of the base ---
+state.connectors = [[10, 10, 8, 3, 6, 4, 8, 0, 0, 0, "none", false],
+                    [30, 10, 8, 3, 6, 4, 8, 0, 0, 0, "none", true]];
+{
+  const g = buildBoxPreview(state, { showBase: true, showLid: false, showPcb: false });
+  const orange = [];
+  g.traverse(obj => {
+    if (obj.isMesh && obj.material.color && obj.material.color.getHex() === 0xcc8833) orange.push(obj);
+  });
+  check("throughLid: two connector meshes", orange.length === 2, String(orange.length));
+  if (orange.length === 2) {
+    const zs = orange.map(m => {
+      const b = new THREE.Box3().setFromObject(m);
+      return b.min.z;
+    });
+    check("throughLid: base connector at z=0", near(Math.min(...zs), 0));
+    check("throughLid: lid connector under lid plane",
+      Math.max(...zs) > shell.shellHeight - 15 && Math.max(...zs) < shell.shellHeight);
+  }
+}
+
+// --- lightTubes: gapAbovePcb shortens the tube ---
+state.lightTubes = [[10, 10, 6, 3, 1.5, 2, "rectangle"], [40, 10, 6, 3, 1.5, 0, "rectangle"]];
+{
+  const g = buildBoxPreview(state, { showBase: false, showLid: true, showPcb: false });
+  const tubes = [];
+  g.traverse(obj => {
+    if (obj.isMesh && obj.material.color && obj.material.color.getHex() === 0xffffaa) tubes.push(obj);
+  });
+  check("lightTubes: two tubes", tubes.length === 2, String(tubes.length));
+  if (tubes.length === 2) {
+    const hs = tubes.map(m => {
+      const b = new THREE.Box3().setFromObject(m);
+      return b.max.z - b.min.z;
+    });
+    // gap 0 spans down to the PCB top; gap 2 stops 2 mm higher.
+    check("lightTubes: gap shortens tube", Math.max(...hs) - Math.min(...hs) > 1.9,
+      hs.map(h => h.toFixed(2)).join("/"));
+  }
+}
+
+// --- yappCenter: cutout centred on the entered position ---
+state.cutoutsLid = [];
+{
+  const base = [10, 10, 8, 8, 0, C.yappRectangle, 0, 0, true];
+  state.cutoutsLid = [[...base], [...base, undefined, undefined, undefined, undefined, C.yappCenter]];
+  const g = buildBoxPreview(state, { showBase: false, showLid: true, showPcb: false });
+  const meshes = cutMeshes(g);
+  check("center: two cut meshes", meshes.length === 2, String(meshes.length));
+  if (meshes.length === 2) {
+    // Default (corner-anchored) marker min corner is at pcb.x + 10;
+    // centred marker min corner is pcb.x + 10 - width/2.
+    const pcbX = p.wallThickness + p.paddingBack;
+    let cornerMin = null, centerMin = null;
+    for (const m of meshes) {
+      const b = new THREE.Box3().setFromObject(m);
+      if (near(b.min.x, pcbX + 10)) cornerMin = b;
+      if (near(b.min.x, pcbX + 10 - 4, 0.01)) centerMin = b;
+    }
+    check("center: corner marker starts at position", !!cornerMin);
+    check("center: centred marker starts at pos - w/2", !!centerMin);
+  }
+}
+
+lines.push(fails === 0 ? "ALL PASS" : `${fails} FAILURES`);
+document.getElementById("out").textContent = lines.join("\n");
+</script>
+</body>
+</html>

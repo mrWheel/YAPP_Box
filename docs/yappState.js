@@ -1,4 +1,4 @@
-// fileVersion: [11] - 14-12-2026 - 08:19
+// fileVersion: [12] - 14-12-2026 - 13:40
 // Central state for the YAPP_Box interactive manual.
 // Mirrors the parameter names and defaults of YAPP_Template_v3.scad.
 
@@ -108,16 +108,18 @@ export function getPCB(p, shell) {
 // a value of 0 means "use the generator's default" for the parameters noted:
 //   boxMounts:    [pos, screwDiameter, openingAddition, height, filletRadius,
 //                  face]                (face = n(a), filletRadius 0 = auto)
-//   lightTubes:   [posx, posy, tubeLength, tubeWidth, tubeWall, gapAbovePcb, type]
+//   lightTubes:   [posx, posy, tubeLength, tubeWidth, tubeWall, gapAbovePcb,
+//                  type, lensThickness] (lensThickness 0 = none)
 //   pushButtons:  [posx, posy, capLength, capWidth, capRadius, capAboveLid,
 //                  switchHeight, switchTravel, poleDiameter, heightToTopOfPcb,
 //                  shape]               (heightToTopOfPcb 0 = standoffHeight +
 //                  pcbThickness)
 //   connectors:   [posx, posy, standHeight, screwDiameter, screwHeadDiameter,
 //                  insertDiameter, outsideDiameter, insertDepth, pcbGap,
-//                  filletRadius, corner] (insertDepth 0 = full connector
-//                  height, pcbGap 0 = pcbThickness, filletRadius 0 = auto,
-//                  corner = n(a))
+//                  filletRadius, corner, throughLid] (insertDepth 0 = full
+//                  connector height, pcbGap 0 = pcbThickness, filletRadius 0
+//                  = auto, corner = n(a), throughLid = n(f) yappThroughLid:
+//                  screw hole in lid, socket in base)
 //   pcbStands:    [posx, posy, height, gap, diameter, pinDiameter, holeSlack,
 //                  corner]
 //   corner: "none" (prime origin / yappBackLeft) | "allCorners" |
@@ -125,6 +127,13 @@ export function getPCB(p, shell) {
 //           (issue #162, mirrors the generator's n(c) option set)
 //   labelsPlane:  [posx, posyOrZ, rotation, depth, plane, font, size, text]
 //   ridgeExt*:    [pos, width, height]
+//   cutouts*:     [posX, posY, width, length, radius, shape, depth, angle,
+//                  enabled, polygonDef, fromInside, coordSystem,
+//                  altOrigin, center]
+//                  (fromInside = n(h) yappFromInside; coordSystem = n(d)
+//                  "yappCoordPCB" | "yappCoordBox" | "yappCoordBoxInside";
+//                  altOrigin = n(f) yappAltOrigin mirroring; center = n(e)
+//                  yappCenter)
 export const state = defaultState();
 
 // --- Cookie persistence (issue #173) ---

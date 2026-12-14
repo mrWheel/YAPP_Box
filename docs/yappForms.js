@@ -1,4 +1,4 @@
-// fileVersion: [12] - 14-12-2026 - 08:19
+// fileVersion: [13] - 14-12-2026 - 13:40
 // Form builders for the interactive manual pages.
 
 import { state, updateBoxParam, defaultBoxParams, shapeNames, faceNames, yappConstants, notify } from "./yappState.js?v=18";
@@ -180,6 +180,57 @@ export function buildCutoutEditor(container, arrayName, title) {
     itemDiv.append(numberRow("Angle (deg, p7)", item[7], v => { item[7] = v; notifyState(); }));
     itemDiv.append(textRow("Polygon points (yappPolygon only)", item[9] || "", v => { item[9] = v; notifyState(); }));
 
+    // Named argument n(h) = yappFromInside (issue #165): the cut is made
+    // from the inside of the box towards the outside, instead of the default
+    // outside-to-inside cut.
+    const fromInsideLabel = document.createElement("label");
+    fromInsideLabel.style.display = "flex";
+    fromInsideLabel.style.gap = "4px";
+    fromInsideLabel.style.alignItems = "center";
+    const fromInsideChk = document.createElement("input");
+    fromInsideChk.type = "checkbox";
+    fromInsideChk.checked = item[10] === C.yappFromInside;
+    fromInsideChk.addEventListener("change", () => {
+      item[10] = fromInsideChk.checked ? C.yappFromInside : undefined;
+      notifyState();
+    });
+    fromInsideLabel.append(fromInsideChk, document.createTextNode("Cut from inside (yappFromInside)"));
+    itemDiv.append(fromInsideLabel);
+
+    // Named argument n(e): source coordinate system for the position
+    // (generator getCoordSystem, YAPPgenerator_v3.scad:5830-5839).
+    itemDiv.append(selectRow("Coordinate system (n(e))", item[11] || "yappCoordPCB",
+      [
+        { value: "yappCoordPCB", label: "yappCoordPCB (default)" },
+        { value: "yappCoordBox", label: "yappCoordBox" },
+        { value: "yappCoordBoxInside", label: "yappCoordBoxInside" },
+      ],
+      v => { item[11] = v; notifyState(); }));
+
+    // Named argument n(f): mirror on Lid/Back/Right faces.
+    itemDiv.append(selectRow("Origin mirroring (n(f))", item[12] === C.yappAltOrigin ? "alt" : "global",
+      [
+        { value: "global", label: "yappGlobalOrigin (default)" },
+        { value: "alt", label: "yappAltOrigin" },
+      ],
+      v => { item[12] = v === "alt" ? C.yappAltOrigin : undefined; notifyState(); }));
+
+    // Named argument n(e): yappCenter places the position at the centre of
+    // the shape instead of its corner (YAPPgenerator_v3.scad:633).
+    const centerLabel = document.createElement("label");
+    centerLabel.style.display = "flex";
+    centerLabel.style.gap = "4px";
+    centerLabel.style.alignItems = "center";
+    const centerChk = document.createElement("input");
+    centerChk.type = "checkbox";
+    centerChk.checked = item[13] === C.yappCenter;
+    centerChk.addEventListener("change", () => {
+      item[13] = centerChk.checked ? C.yappCenter : undefined;
+      notifyState();
+    });
+    centerLabel.append(centerChk, document.createTextNode("Centre position (yappCenter)"));
+    itemDiv.append(centerLabel);
+
     return itemDiv;
   }
 
@@ -191,7 +242,7 @@ export function buildCutoutEditor(container, arrayName, title) {
   add.textContent = "Add cutout";
   add.className = "btn-add";
   add.addEventListener("click", () => {
-    state[arrayName].push([10, 10, 10, 10, 0, C.yappRectangle, 0, 0, true, ""]);
+    state[arrayName].push([10, 10, 10, 10, 0, C.yappRectangle, 0, 0, true, "", undefined]);
     notify();
     buildCutoutEditor(container, arrayName, title);
   });
@@ -324,8 +375,9 @@ export const featureEditors = [
         { value: "circle", label: "yappCircle" },
         { value: "rectangle", label: "yappRectangle" },
       ] },
+      { label: "Lens thickness (p7, 0 = none)", index: 7, type: "number" },
     ],
-    makeItem: () => [10, 10, 6, 3, 1.5, 2, "rectangle"],
+    makeItem: () => [10, 10, 6, 3, 1.5, 2, "rectangle", 0],
   },
   {
     arrayName: "pushButtons", title: "PushButtons",
@@ -358,8 +410,12 @@ export const featureEditors = [
       { label: "PCB gap (p8, 0 = pcbThickness)", index: 8, type: "number" },
       { label: "Fillet radius (p9, 0 = auto)", index: 9, type: "number" },
       { label: "Corner (n(a))", index: 10, type: "select", options: cornerOptions },
+      { label: "Through lid (n(f), yappThroughLid)", index: 11, type: "select", options: [
+        { value: false, label: "Off (screw hole in base, socket in lid)" },
+        { value: true, label: "On (screw hole in lid, socket in base)" },
+      ] },
     ],
-    makeItem: () => [10, 10, 8, 3, 6, 4, 8, 0, 0, 0, "none"],
+    makeItem: () => [10, 10, 8, 3, 6, 4, 8, 0, 0, 0, "none", false],
   },
   {
     arrayName: "pcbStands", title: "PcbStands",

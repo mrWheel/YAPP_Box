@@ -1,4 +1,4 @@
-// fileVersion: [12] - 14-12-2026 - 08:19
+// fileVersion: [13] - 14-12-2026 - 13:40
 // Simplified 3D geometry builder for the YAPP_Box preview.
 // The box is built as an assembly of opaque slabs (floor, four walls, lid)
 // so faces and contours are clearly visible against the light background.
@@ -377,6 +377,64 @@ function buildLid(p, shell, materials) {
   return group;
 }
 
+// Coordinate-system resolution for cutout positions (issue #165). Named
+// argument n(e) selects the source system stored at item[11] as a string
+// ("yappCoordPCB" default, "yappCoordBox", "yappCoordBoxInside"); n(f) =
+// yappAltOrigin mirrors the position on Lid/Back/Right faces. The offsets
+// mirror translate2Box_X/Y/Z and getCoordSystem in
+// YAPPgenerator_v3.scad:5830-5899.
+function coordSystem(item) {
+  const coord = item[11] || "yappCoordPCB";
+  const altOrigin = item[12] === C.yappAltOrigin;
+  return { coord, altOrigin };
+}
+
+// translate2Box_X for the cutout anchor. Only X differs per coordinate
+// system; the vertical axes map item[1] to Z on side faces (translate2Box_Z).
+function coordX(item, face, p, shell, pcb) {
+  const { coord, altOrigin } = coordSystem(item);
+  const v = item[0];
+  if (coord === "yappCoordBox") {
+    const mirrorFace = face === "lid" || face === "right" || face === "back";
+    return (altOrigin && mirrorFace)
+      ? (face === "back" ? shell.shellWidth - v : shell.shellLength - v)
+      : v;
+  }
+  if (coord === "yappCoordBoxInside") {
+    if (face === "base" || face === "left" || face === "front") return v + p.wallThickness;
+    if (altOrigin && (face === "lid" || face === "right")) return shell.shellInsideLength - v + p.wallThickness;
+    if (altOrigin && face === "back") return shell.shellWidth - v - p.wallThickness;
+    return v + p.wallThickness;
+  }
+  // yappCoordPCB (default): side faces anchor relative to the PCB corner.
+  if (altOrigin && (face === "base" || face === "right")) {
+    return shell.shellLength - (v + pcb.x) - p.wallThickness - p.paddingFront;
+  }
+  if (altOrigin && face === "back") {
+    return shell.shellWidth - (v + pcb.y) - p.wallThickness - p.paddingRight;
+  }
+  return pcb.x + v;
+}
+
+// translate2Box_Y: only used on flat faces (base/lid), where both PCB and
+// box-inside systems offset from the wall/box inner corner.
+function coordY(item, face, p, shell, pcb) {
+  const { coord, altOrigin } = coordSystem(item);
+  const v = item[1];
+  if (coord === "yappCoordBox") return v;
+  if (coord === "yappCoordBoxInside") return v + p.wallThickness;
+  return pcb.y + v;
+}
+
+// translate2Box_Z for the vertical anchor on side faces: PCB coordinates
+// map to the face's in-plane vertical axis (Z), box coordinates are absolute.
+function coordZ(item, p, shell, pcb) {
+  const { coord } = coordSystem(item);
+  if (coord === "yappCoordBox") return item[1];
+  if (coord === "yappCoordBoxInside") return item[1] + p.wallThickness;
+  return pcb.z + item[1];
+}
+
 // Place a cutout marker on a face. Cutouts are drawn as dark slabs slightly
 // proud of the wall surface so they are clearly visible. The slab thickness
 // follows the generator's cut depth (issue #183): depth 0 means auto (the
@@ -426,37 +484,37 @@ function addCutoutToFace(group, face, item, p, shell, materials) {
 
   switch (face) {
     case "front": // plane X = shellLength; item[0] -> Y, item[1] -> Z
-      plane.set(shell.shellLength, pcb.y + item[0], pcb.z + item[1]);
+      plane.set(shell.shellLength, coordX(item, "front", p, shell, pcb), coordZ(item, p, shell, pcb));
       normal.set(1, 0, 0);
       basisX.set(0, 1, 0); // width  -> +Y (horizontal)
       basisY.set(0, 0, 1); // length -> +Z (vertical)
       break;
     case "back": // plane X = 0; item[0] -> Y, item[1] -> Z
-      plane.set(0, pcb.y + item[0], pcb.z + item[1]);
+      plane.set(0, coordX(item, "back", p, shell, pcb), coordZ(item, p, shell, pcb));
       normal.set(-1, 0, 0);
       basisX.set(0, 1, 0);
       basisY.set(0, 0, 1);
       break;
     case "left": // plane Y = 0; item[0] -> X, item[1] -> Z
-      plane.set(pcb.x + item[0], 0, pcb.z + item[1]);
+      plane.set(coordX(item, "left", p, shell, pcb), 0, coordZ(item, p, shell, pcb));
       normal.set(0, -1, 0);
       basisX.set(1, 0, 0); // width  -> +X (horizontal)
       basisY.set(0, 0, 1); // length -> +Z (vertical)
       break;
     case "right": // plane Y = shellWidth; item[0] -> X, item[1] -> Z
-      plane.set(pcb.x + item[0], shell.shellWidth, pcb.z + item[1]);
+      plane.set(coordX(item, "right", p, shell, pcb), shell.shellWidth, coordZ(item, p, shell, pcb));
       normal.set(0, 1, 0);
       basisX.set(1, 0, 0);
       basisY.set(0, 0, 1);
       break;
     case "base": // plane Z = 0; item[0] -> X, item[1] -> Y, flat in XY
-      plane.set(pcb.x + item[0], pcb.y + item[1], 0);
+      plane.set(coordX(item, "base", p, shell, pcb), coordY(item, "base", p, shell, pcb), 0);
       normal.set(0, 0, -1);
       basisX.set(1, 0, 0);
       basisY.set(0, 1, 0);
       break;
     case "lid": // plane Z = shellHeight; shape lies flat
-      plane.set(pcb.x + item[0], pcb.y + item[1], shell.shellHeight);
+      plane.set(coordX(item, "lid", p, shell, pcb), coordY(item, "lid", p, shell, pcb), shell.shellHeight);
       normal.set(0, 0, 1);
       basisX.set(1, 0, 0);
       basisY.set(0, 1, 0);
@@ -464,15 +522,40 @@ function addCutoutToFace(group, face, item, p, shell, materials) {
   }
 
   // The slab starts 0.15 proud of the wall surface and extrudes outward by
-  // markerDepth, so every face uses the same anchor rule.
+  // markerDepth, so every face uses the same anchor rule. With the
+  // yappFromInside named argument (n(h), issue #165) the marker instead
+  // starts on the inside face of the wall and points into the wall, the
+  // visual counterpart of the generator cutting from inside towards outside
+  // (YAPPgenerator_v3.scad:2371).
+  const fromInside = item[10] === C.yappFromInside;
   basisZ.copy(normal);
-  anchor.copy(plane).addScaledVector(normal, 0.15);
+  if (fromInside) {
+    anchor.copy(plane).addScaledVector(normal, -faceDepth);
+    basisZ.multiplyScalar(-1);
+  } else {
+    anchor.copy(plane).addScaledVector(normal, 0.15);
+  }
+
+  // yappCenter (n(e), issue #165): position names the centre of the shape
+  // instead of its corner (generateShape useCenter, YAPPgenerator_v3.scad:
+  // 4592-4660). The mesh geometry stays corner-anchored; the anchor point is
+  // shifted back by half the extent so the shape ends up centred on the
+  // entered position.
+  const useCenter = item[13] === C.yappCenter;
+  if (useCenter && !isSphere) {
+    const halfW = Math.max(item[2] || 0, 0.1) / 2;
+    const halfL = Math.max(item[3] || 0, 0.1) / 2;
+    anchor.addScaledVector(basisX, -halfW);
+    anchor.addScaledVector(basisY, -halfL);
+  }
+
   mesh.position.copy(anchor);
   if (isSphere) {
     // The sphere centre sits at the entered position on the wall plane,
     // offset along the face normal by width (item[2]); negative moves the
-    // center below (into) the wall, as in the generator.
-    mesh.position.copy(plane).addScaledVector(normal, item[2] || 0);
+    // center below (into) the wall, as in the generator. With
+    // yappFromInside the offset flips to the inside side of the wall.
+    mesh.position.copy(plane).addScaledVector(normal, fromInside ? -(faceDepth + (item[2] || 0)) : (item[2] || 0));
   } else {
     mesh.quaternion.setFromRotationMatrix(
       new THREE.Matrix4().makeBasis(basisX, basisY, basisZ));
@@ -484,13 +567,14 @@ function addCutoutToFace(group, face, item, p, shell, materials) {
       // dark cutout marker. The ring is corner-anchored, so its centre (and
       // the bars) sit at (outerRadius, outerRadius) in shape space.
       const cx = Math.max(item[4] || 0, 0.2);
+      const barZ = fromInside ? -0.16 : markerDepth + 0.16;
       const barGeo = new THREE.BoxGeometry(Math.abs(item[2]), cx * 2, 0.3);
       const bar1 = new THREE.Mesh(barGeo, materials.wallOuter);
-      bar1.position.set(cx, cx, markerDepth + 0.16);
+      bar1.position.set(cx, cx, barZ);
       mesh.add(bar1);
       if (item[2] < 0) {
         const bar2 = new THREE.Mesh(barGeo, materials.wallOuter);
-        bar2.position.set(cx, cx, markerDepth + 0.16);
+        bar2.position.set(cx, cx, barZ);
         bar2.rotation.z = Math.PI / 2;
         mesh.add(bar2);
       }
@@ -536,20 +620,28 @@ function addBoxMounts(group, p, shell, mounts) {
   }
 }
 
-// Light tubes: translucent tubes through the lid.
+// Light tubes: translucent tubes through the lid. The tube spans from the
+// lid plane down to gapAbovePcb (p5) above the PCB top (issue #165):
+// the generator centres the tube at pcbTop2Lid/2 with that height
+// (buildLightTubes, YAPPgenerator_v3.scad:2740-2756). lensThickness (p7,
+// default 0) shortens the cutout depth in the lid; the tube body itself is
+// unaffected in the preview.
 function addLightTubes(group, p, shell, tubes) {
   const pcb = getPCB(p, shell);
-  const z = shell.shellHeight - p.lidPlaneThickness / 2;
   for (const t of tubes || []) {
-    const [posx, posy, len, wid, wall, , type] = t;
+    const [posx, posy, len, wid, wall, gapAbovePcb, type] = t;
+    const topZ = shell.shellHeight - p.lidPlaneThickness;
+    const bottomZ = pcb.z + (gapAbovePcb || 0);
+    const h = Math.max(topZ - bottomZ, p.lidPlaneThickness);
+    const z = topZ - h / 2;
     let geo;
     if (type === "circle") {
       const r = Math.max(len, wid) / 2 + wall;
-      geo = new THREE.CylinderGeometry(r, r, p.lidPlaneThickness + 2, 24);
+      geo = new THREE.CylinderGeometry(r, r, h, 24);
     } else {
       // Generator (buildLightTubes, YAPPgenerator_v3.scad:2756): cube X =
       // tubeWidth + 2*wall, Y = tubeLength + 2*wall (issue #183).
-      geo = new THREE.BoxGeometry(wid + 2 * wall, len + 2 * wall, p.lidPlaneThickness + 2);
+      geo = new THREE.BoxGeometry(wid + 2 * wall, len + 2 * wall, h);
     }
     const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0xffffaa, transparent: true, opacity: 0.6 }));
     mesh.position.set(pcb.x + posx, pcb.y + posy, z);
@@ -600,16 +692,22 @@ function cornerPositions(p, posx, posy, corner) {
 // the PCB top. Generator (connectorNew, YAPPgenerator_v3.scad): connHeight =
 // conn[2] + getPCB_Z in PCB coordinates, and the outside diameter is
 // minOutside(insertDiameter + 1, outsideDiameter) (issue #179).
+// The n(f) = yappThroughLid option (issue #165) moves the screw hole from the
+// base to the lid and the socket from the lid to the base
+// (YAPPgenerator_v3.scad:4068-4070).
 function addConnectors(group, p, shell, connectors) {
   const pcb = getPCB(p, shell);
   for (const c of connectors || []) {
-    const [posx, posy, standH, , , insertD, outD, , , , corner] = c;
+    const [posx, posy, standH, , , insertD, outD, , , , corner, throughLid] = c;
     const h = Math.max(standH + pcb.z, 0.5);
     const r = Math.max(minOutside((insertD || 0) + 1, outD || 0), 2) / 2;
+    // With throughLid the connector cylinder hangs from the lid plane
+    // downwards instead of rising from the base plane.
+    const zCenter = throughLid ? shell.shellHeight - p.lidPlaneThickness - h / 2 : h / 2;
     for (const [x, y] of cornerPositions(p, posx, posy, corner)) {
       const geo = new THREE.CylinderGeometry(r, r, h, 20);
       const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0xcc8833 }));
-      mesh.position.set(pcb.x + x, pcb.y + y, h / 2);
+      mesh.position.set(pcb.x + x, pcb.y + y, zCenter);
       mesh.rotation.x = Math.PI / 2;
       group.add(mesh);
     }

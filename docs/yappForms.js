@@ -1,7 +1,7 @@
-// fileVersion: [16] - 14-12-2026 - 19:25
+// fileVersion: [17] - 14-12-2026 - 21:09
 // Form builders for the interactive manual pages.
 
-import { state, updateBoxParam, defaultBoxParams, shapeNames, faceNames, yappConstants, notify, boxMountFaces } from "./yappState.js?v=21";
+import { state, updateBoxParam, defaultBoxParams, shapeNames, faceNames, yappConstants, notify, boxMountFaces } from "./yappState.js?v=22";
 
 const C = yappConstants;
 
@@ -489,6 +489,10 @@ export const featureEditors = [
   },
   {
     arrayName: "lightTubes", title: "LightTubes",
+    // Element layout follows the generator's positional parameters p(0)-p(9);
+    // the named arguments n(a)-n(d) are stored as extra fields after them
+    // (issue #196): coordSystem (string), altOrigin, noFillet and pcbName as
+    // boolean/string fields.
     fields: [
       { label: "Position X (p0)", index: 0, type: "number" },
       { label: "Position Y (p1)", index: 1, type: "number" },
@@ -496,13 +500,23 @@ export const featureEditors = [
       { label: "Tube width (p3)", index: 3, type: "number" },
       { label: "Tube wall (p4)", index: 4, type: "number" },
       { label: "Gap above PCB (p5)", index: 5, type: "number" },
-      { label: "Type", index: 6, type: "select", options: [
+      { label: "Type (p6)", index: 6, type: "select", options: [
         { value: "circle", label: "yappCircle" },
         { value: "rectangle", label: "yappRectangle" },
       ] },
-      { label: "Lens thickness (p7, 0 = none)", index: 7, type: "number" },
+      { label: "Lens thickness (p7, 0 = open hole)", index: 7, type: "number" },
+      { label: "Height to top of PCB (p8, 0 = standoffHeight + pcbThickness)", index: 8, type: "number" },
+      { label: "Fillet radius (0 = auto) (p9)", index: 9, type: "number" },
+      { label: "Coordinate system (n(a))", index: 10, type: "select", options: [
+        { value: "yappCoordPCB", label: "yappCoordPCB (default)" },
+        { value: "yappCoordBox", label: "yappCoordBox" },
+        { value: "yappCoordBoxInside", label: "yappCoordBoxInside" },
+      ] },
+      { label: "Alt origin (n(b), yappAltOrigin, Top/Back/Right only)", index: 11, type: "boolean" },
+      { label: "No fillet (n(c), yappNoFillet)", index: 12, type: "boolean" },
+      { label: "PCB name (n(d))", index: 13, type: "text" },
     ],
-    makeItem: () => [10, 10, 6, 3, 1.5, 2, "rectangle", 0],
+    makeItem: () => [10, 10, 6, 3, 1.5, 2, "rectangle", 0, 0, 0, "yappCoordPCB", false, false, "Main"],
   },
   {
     arrayName: "pushButtons", title: "PushButtons",

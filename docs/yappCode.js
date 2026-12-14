@@ -1,9 +1,9 @@
-// fileVersion: [10] - 14-12-2026 - 19:25
+// fileVersion: [11] - 14-12-2026 - 21:09
 // OpenSCAD code export for the interactive manual (issue #168).
 // Serializes the manual's state into the exact syntax YAPP_Template_v3.scad
 // expects, so users can copy the code and paste it into their own program.
 
-import { state, yappConstants, boxMountFaces, boxMountFilletRadius } from "./yappState.js?v=21";
+import { state, yappConstants, boxMountFaces, boxMountFilletRadius } from "./yappState.js?v=22";
 
 const C = yappConstants;
 
@@ -151,6 +151,41 @@ export function exportBoxMounts(items) {
   return `boxMounts =\n[\n${lines.join(",\n")}\n];`;
 }
 
+// Light-tube type token (issue #196): the manual stores "circle"/
+// "rectangle", generator arrays may carry the yappCircle/yappRectangle
+// sentinels; the export always uses the generator's sentinel names.
+function lightTubeTypeToken(item) {
+  const v = item[6];
+  if (v === "circle" || v === "yappCircle" || v === yappConstants.yappCircle) return "yappCircle";
+  if (v === "rectangle" || v === "yappRectangle" || v === yappConstants.yappRectangle) return "yappRectangle";
+  return formatValue(v);
+}
+
+// Export one lightTubes item: positional p(0)-p(9) plus the named arguments
+// n(a)-n(d) in the forms the generator scans for (bare sentinel tokens and
+// the [yappPCBName, name] pair). Trailing positional zeros are trimmed;
+// named arguments are never trimmed (issue #196).
+function formatLightTubeItem(item) {
+  const values = [];
+  for (let i = 0; i < 6; i++) values.push(formatValue(item[i]));
+  values.push(lightTubeTypeToken(item));
+  for (let i = 7; i < 10; i++) values.push(formatValue(item[i]));
+  while (values.length > 1 && values[values.length - 1] === "0") values.pop();
+  const coord = item[10];
+  if (coord === "yappCoordBox") values.push("yappCoordBox");
+  if (coord === "yappCoordBoxInside") values.push("yappCoordBoxInside");
+  if (item[11] === true) values.push("yappAltOrigin");
+  if (item[12] === true) values.push("yappNoFillet");
+  if (item[13] && item[13] !== "Main") values.push(`[yappPCBName, ${formatValue(item[13])}]`);
+  return "  [" + values.join(", ") + "]";
+}
+
+export function exportLightTubes(items) {
+  if (!items || items.length === 0) return "lightTubes = [];";
+  const lines = items.map(formatLightTubeItem);
+  return `lightTubes =\n[\n${lines.join(",\n")}\n];`;
+}
+
 export function exportCutouts(name, items) {
   if (!items || items.length === 0) return `${name} = [];`;
   const lines = items.map(item => formatCutoutItem(item));
@@ -190,7 +225,7 @@ export function exportForPage(pageId, cutoutArrayName) {
     case "page-boxmounts":
       return exportBoxMounts(state.boxMounts);
     case "page-lighttubes":
-      return exportArray("lightTubes", state.lightTubes, 7);
+      return exportLightTubes(state.lightTubes);
     case "page-pushbuttons":
       return exportArray("pushButtons", state.pushButtons, 10);
     case "page-connectors":

@@ -11,8 +11,8 @@
 <pre id="out">RUNNING</pre>
 <script type="module">
 import * as THREE from "three";
-import { state, computeShell, getPCB, yappConstants } from "./yappState.js?v=21";
-import { buildBoxPreview } from "./yappGeometry.js?v=21";
+import { state, computeShell, getPCB, yappConstants } from "./yappState.js?v=22";
+import { buildBoxPreview } from "./yappGeometry.js?v=22";
 
 const lines = [];
 let fails = 0;
@@ -76,6 +76,8 @@ function standCylinders(group) {
 
 // --- lightTubes rectangle axes (issue #183) ---
 // Generator (:2756): cube X = tubeWidth + 2*wall, Y = tubeLength + 2*wall.
+// The tube is a hollow CSG result (issue #196), so the extents are measured
+// on the mesh bounding box instead of geometry.parameters.
 {
   state.lightTubes = [[10, 10, 20, 8, 1.5, 0, "rect"]];
   const g = buildBoxPreview(state, { showBase: false, showLid: true, showPcb: false });
@@ -85,12 +87,13 @@ function standCylinders(group) {
   });
   check("lightTube rect found", !!tube);
   if (tube) {
+    const box = new THREE.Box3().setFromObject(tube);
     check("lightTube rect X = width + 2*wall",
-      near(tube.geometry.parameters.width, 8 + 2 * 1.5),
-      String(tube.geometry.parameters.width));
+      near(box.max.x - box.min.x, 8 + 2 * 1.5),
+      String(box.max.x - box.min.x));
     check("lightTube rect Y = length + 2*wall",
-      near(tube.geometry.parameters.height, 20 + 2 * 1.5),
-      String(tube.geometry.parameters.height));
+      near(box.max.y - box.min.y, 20 + 2 * 1.5),
+      String(box.max.y - box.min.y));
   }
   state.lightTubes = [];
 }

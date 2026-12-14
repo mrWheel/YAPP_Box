@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Test #196</title>
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
+  "three-bvh-csg": "https://cdn.jsdelivr.net/npm/three-bvh-csg@0.0.16/src/index.js",
+  "three-mesh-bvh": "https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.7.3/src/index.js" } }
+</script>
+</head>
+<body>
+<pre id="out">RUNNING</pre>
+<script>
+window.addEventListener("error", e => {
+  document.getElementById("out").textContent = "ERROR: " + e.message + "\n" + (e.error && e.error.stack || "");
+});
+</script>
+<script type="module">
+import * as THREE from "three";
+import { defaultState } from "./yappStateDefaults.js?v=22";
+import { state, computeShell, getPCB, yappConstants as C } from "./yappState.js?v=22";
+import { buildBoxPreview } from "./yappGeometry.js?v=22";
+import { buildFeatureEditor, featureEditors } from "./yappForms.js?v=22";
+import { exportForPage } from "./yappCode.js?v=22";
+
+const lines = [];
+let fails = 0;
+function check(name, cond, detail) {
+  lines.push(`${cond ? "PASS" : "FAIL"} ${name}${detail ? " :: " + detail : ""}`);
+  if (!cond) fails++;
+}
+function near(a, b, eps = 0.35) { return Math.abs(a - b) <= eps; }
+
+const dummyCam = new THREE.PerspectiveCamera();
+function makeRay(o, d) { const r = new THREE.Raycaster(o, d); r.camera = dummyCam; return r; }
+function visibleHits(group, ray) {
+  return ray.intersectObject(group, true).filter(h => h.object.visible);
+}
+function tubeMeshes(group) {
+  const found = [];
+  group.traverse(o => {
+    if (o.isMesh && o.visible && o.material && o.material.color && o.material.color.getHex() === 0xffffaa) found.push(o);
+  });
+  return found;
+}
+
+const s = defaultState();
+const shell = computeShell(s.box);
+const pcb = getPCB(s.box, shell);
+
+// --- 1. editor: Add lightTube produces the 14-element default (issue #196) ---
+{
+  const editor = featureEditors.find(e => e.arrayName === "lightTubes");
+  state.lightTubes = [];
+  const container = document.createElement("div");
+  buildFeatureEditor(container, editor.arrayName, editor.title, editor.fields, editor.makeItem);
+  container.querySelector(".btn-add").click();
+  const item = state.lightTubes[0];
+  check("editor: 14-element default", Array.isArray(item) && item.length === 14, String(item && item.length));
+  check("editor: coord system default", item[10] === "yappCoordPCB", String(item[10]));
+  check("editor: pcb name default", item[13] === "Main", String(item[13]));
+}
+
+// --- 2. export: all positional and named args in generator form ---
+{
+  state.lightTubes = [[10, 10, 6, 3, 1.5, 2, "rectangle", 1, 5, 0.8, "yappCoordBox", true, true, "Aux"]];
+  const code = exportForPage("page-lighttubes");
+  check("export: full item", code.includes(
+    "[10, 10, 6, 3, 1.5, 2, yappRectangle, 1, 5, 0.8, yappCoordBox, yappAltOrigin, yappNoFillet, [yappPCBName, \"Aux\"]]"),
+    code.replace(/\n/g, " "));
+}
+
+// --- 3. export: legacy 7-element item exports the type as a sentinel ---
+{
+  state.lightTubes = [[10, 10, 6, 3, 1.5, 2, "rectangle"]];
+  const code = exportForPage("page-lighttubes");
+  check("export: legacy item type token", code.includes("[10, 10, 6, 3, 1.5, 2, yappRectangle]"), code.replace(/\n/g, " "));
+}
+
+// --- 4. export: circle type and generator-style sentinel ---
+{
+  state.lightTubes = [[10, 10, 10, 4, 1.5, 0, "circle"]];
+  check("export: circle type token", exportForPage("page-lighttubes").includes("yappCircle"),
+    exportForPage("page-lighttubes").replace(/\n/g, " "));
+  state.lightTubes = [[10, 10, 10, 4, 1.5, 0, C.yappCircle]];
+  check("export: sentinel type token", exportForPage("page-lighttubes").includes("yappCircle"));
+}
+
+// --- 5. export: trailing positional zeros trimmed, named args kept ---
+{
+  state.lightTubes = [[10, 10, 6, 3, 1.5, 2, "circle", 0, 0, 0, "yappCoordBox"]];
+  const code = exportForPage("page-lighttubes");
+  check("export: zeros trimmed, coord kept", code.includes("[10, 10, 6, 3, 1.5, 2, yappCircle, yappCoordBox]"),
+    code.replace(/\n/g, " "));
+  state.lightTubes = [[10, 10, 6, 3, 1.5, 2, "rectangle", 0, 0, 0, undefined, undefined, undefined, "Aux"]];
+  check("export: pcb name only", exportForPage("page-lighttubes").includes(
+    "[10, 10, 6, 3, 1.5, 2, yappRectangle, [yappPCBName, \"Aux\"]]"),
+    exportForPage("page-lighttubes").replace(/\n/g, " "));
+}
+
+// --- 6. preview: open hole and hollow bore let a ray pass (lens 0) ---
+{
+  const st = defaultState();
+  st.box.showSideBySide = false;
+  st.lightTubes = [[10, 10, 6, 3, 1.5, 2, "rectangle", 0]];
+  const g = buildBoxPreview(st, { showBase: false, showLid: true, showPcb: false });
+  const up = makeRay(new THREE.Vector3(pcb.x + 10, pcb.y + 10, -10), new THREE.Vector3(0, 0, 1));
+  const hits = visibleHits(g, up);
+  check("preview: open hole + bore pass", hits.length === 0, String(hits.length));
+}
+
+// --- 7. preview: lensThickness leaves material on top of the lid ---
+{
+  const st = defaultState();
+  st.box.showSideBySide = false;
+  st.lightTubes = [[10, 10, 6, 3, 1.5, 2, "rectangle", 1]];
+  const g = buildBoxPreview(st, { showBase: false, showLid: true, showPcb: false });
+  const up = makeRay(new THREE.Vector3(pcb.x + 10, pcb.y + 10, -10), new THREE.Vector3(0, 0, 1));
+  const hits = visibleHits(g, up);
+  check("preview: lens cap hit", hits.length > 0 && near(hits[0].point.z, shell.shellHeight - 1, 0.1),
+    hits.length ? hits[0].point.z.toFixed(2) : "none");
+}
+
+// --- 8. preview: tube spans from the lid plane into the box (gap above PCB) ---
+{
+  const st = defaultState();
+  st.box.showSideBySide = false;
+  st.lightTubes = [[10, 10, 6, 3, 1.5, 2, "rectangle"]];
+  const g = buildBoxPreview(st, { showBase: false, showLid: true, showPcb: false });
+  const tubes = tubeMeshes(g);
+  check("preview: one tube mesh", tubes.length === 1, String(tubes.length));
+  if (tubes.length === 1) {
+    const box = new THREE.Box3().setFromObject(tubes[0]);
+    const topZ = shell.shellHeight - s.box.lidPlaneThickness;
+    const bottomZ = pcb.z + 2;
+    check("preview: tube top at lid plane bottom", near(box.max.z, topZ, 0.1), box.max.z.toFixed(2));
+    check("preview: tube bottom at gap above PCB", near(box.min.z, bottomZ, 0.1), box.min.z.toFixed(2));
+  }
+}
+
+// --- 9. preview: p8 height to top of PCB moves the tube bottom ---
+{
+  const st = defaultState();
+  st.box.showSideBySide = false;
+  st.lightTubes = [[10, 10, 6, 3, 1.5, 0, "rectangle", 0, 5]];
+  const g = buildBoxPreview(st, { showBase: false, showLid: true, showPcb: false });
+  const tubes = tubeMeshes(g);
+  check("preview: p8 bottom", tubes.length === 1 &&
+    near(new THREE.Box3().setFromObject(tubes[0]).min.z, s.box.basePlaneThickness + 5, 0.1),
+    tubes.length ? new THREE.Box3().setFromObject(tubes[0]).min.z.toFixed(2) : "none");
+}
+
+// --- 10. preview: circle tube is hollow too ---
+{
+  const st = defaultState();
+  st.box.showSideBySide = false;
+  st.lightTubes = [[10, 10, 10, 4, 1.5, 0, "circle"]];
+  const g = buildBoxPreview(st, { showBase: false, showLid: true, showPcb: false });
+  check("preview: circle tube mesh", tubeMeshes(g).length === 1, String(tubeMeshes(g).length));
+  const up = makeRay(new THREE.Vector3(pcb.x + 10, pcb.y + 10, -10), new THREE.Vector3(0, 0, 1));
+  check("preview: circle bore passes", visibleHits(g, up).length === 0,
+    String(visibleHits(g, up).length));
+}
+
+// --- 11. preview: yappCoordBox / yappCoordBoxInside / yappAltOrigin placement ---
+{
+  const st = defaultState();
+  st.box.showSideBySide = false;
+  st.lightTubes = [[20, 30, 6, 3, 1.5, 0, "rectangle", 0, 0, 0, "yappCoordBox"]];
+  const g = buildBoxPreview(st, { showBase: false, showLid: true, showPcb: false });
+  const c = new THREE.Box3().setFromObject(tubeMeshes(g)[0]).getCenter(new THREE.Vector3());
+  check("preview: yappCoordBox position", near(c.x, 20, 0.1) && near(c.y, 30, 0.1), `${c.x.toFixed(2)}/${c.y.toFixed(2)}`);
+
+  const st2 = defaultState();
+  st2.box.showSideBySide = false;
+  st2.lightTubes = [[20, 30, 6, 3, 1.5, 0, "rectangle", 0, 0, 0, "yappCoordBox", true]];
+  const g2 = buildBoxPreview(st2, { showBase: false, showLid: true, showPcb: false });
+  const c2 = new THREE.Box3().setFromObject(tubeMeshes(g2)[0]).getCenter(new THREE.Vector3());
+  check("preview: yappAltOrigin mirrors X", near(c2.x, shell.shellLength - 20, 0.1), c2.x.toFixed(2));
+
+  const st3 = defaultState();
+  st3.box.showSideBySide = false;
+  st3.lightTubes = [[20, 30, 6, 3, 1.5, 0, "rectangle", 0, 0, 0, "yappCoordBoxInside"]];
+  const g3 = buildBoxPreview(st3, { showBase: false, showLid: true, showPcb: false });
+  const c3 = new THREE.Box3().setFromObject(tubeMeshes(g3)[0]).getCenter(new THREE.Vector3());
+  check("preview: yappCoordBoxInside position",
+    near(c3.x, 20 + s.box.wallThickness, 0.1) && near(c3.y, 30 + s.box.wallThickness, 0.1),
+    `${c3.x.toFixed(2)}/${c3.y.toFixed(2)}`);
+}
+
+// --- 12. wireframe smoke ---
+{
+  const st = defaultState();
+  st.lightTubes = [[10, 10, 6, 3, 1.5, 2, "rectangle"]];
+  const g = buildBoxPreview(st, { wireframe: true, showBase: true, showLid: true, showPcb: false });
+  let meshes = 0;
+  g.traverse(o => { if (o.isMesh && o.visible) meshes++; });
+  check("wireframe: meshes built", meshes > 0, String(meshes));
+}
+
+lines.push(fails === 0 ? "ALL PASS" : `${fails} FAILURES`);
+document.getElementById("out").textContent = lines.join("\n");
+</script>
+</body>
+</html>

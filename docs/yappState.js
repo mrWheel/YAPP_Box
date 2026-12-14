@@ -1,4 +1,4 @@
-// fileVersion: [13] - 14-12-2026 - 14:14
+// fileVersion: [14] - 14-12-2026 - 15:45
 // Central state for the YAPP_Box interactive manual.
 // Mirrors the parameter names and defaults of YAPP_Template_v3.scad.
 
@@ -38,6 +38,10 @@ export const yappConstants = {
   yappBackRight:      -30407,
   yappFromInside:     -30410,
   yappSymmetric:      -30402,
+  yappPatternSquareGrid: -30800,
+  yappPatternHexGrid:    -30801,
+  yappMaskDef:        -30900,
+  yappPCBName:        -30902,
 };
 
 export const shapeNames = [
@@ -62,8 +66,8 @@ export const boxStyles = [
 
 // Default box parameters live in yappStateDefaults.js so "Reset to defaults"
 // can rebuild a fresh copy; re-exported here for existing importers.
-export { defaultBoxParams } from "./yappStateDefaults.js?v=18";
-import { defaultBoxParams, defaultState } from "./yappStateDefaults.js?v=18";
+export { defaultBoxParams } from "./yappStateDefaults.js?v=19";
+import { defaultBoxParams, defaultState } from "./yappStateDefaults.js?v=19";
 
 // Derived shell dimensions, same formulas as YAPPgenerator_v3.scad.
 export function computeShell(p) {
@@ -130,11 +134,15 @@ export function getPCB(p, shell) {
 //   ridgeExt*:    [pos, width, height]
 //   cutouts*:     [posX, posY, width, length, radius, shape, depth, angle,
 //                  enabled, polygonDef, fromInside, coordSystem,
-//                  altOrigin, center]
+//                  altOrigin, center, maskName, hOffset, vOffset,
+//                  maskRotation, pcbName]
 //                  (fromInside = n(h) yappFromInside; coordSystem = n(d)
 //                  "yappCoordPCB" | "yappCoordBox" | "yappCoordBoxInside";
 //                  altOrigin = n(f) yappAltOrigin mirroring; center = n(e)
-//                  yappCenter)
+//                  yappCenter; maskName = n(b) one of the predefined mask
+//                  names or "" for none; hOffset/vOffset/maskRotation = n(c)
+//                  mask grid shift/rotation in degrees; pcbName = n(g),
+//                  "Main" in the single-PCB manual)
 export const state = defaultState();
 
 // --- Cookie persistence (issue #173) ---

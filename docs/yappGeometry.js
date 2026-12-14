@@ -1,12 +1,40 @@
-// fileVersion: [15] - 14-12-2026 - 14:26
+// fileVersion: [16] - 14-12-2026 - 15:45
 // Simplified 3D geometry builder for the YAPP_Box preview.
 // The box is built as an assembly of opaque slabs (floor, four walls, lid)
 // so faces and contours are clearly visible against the light background.
+// Cutouts are cut as real holes with three-bvh-csg (issue #194).
 
 import * as THREE from "three";
-import { computeShell, getPCB, yappConstants, boxStyles } from "./yappState.js?v=18";
+import { Brush, Evaluator, SUBTRACTION, INTERSECTION } from "three-bvh-csg";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { computeShell, getPCB, yappConstants, boxStyles } from "./yappState.js?v=19";
 
 const C = yappConstants;
+
+// Predefined mask patterns, translated from the generator's mask table
+// (YAPPgenerator_v3.scad:416-492). pattern "square"/"hex" maps to
+// yappPatternSquareGrid / yappPatternHexGrid; ow/ol = 0 means "span the whole
+// cutout"; the opening polygon is the generator's shapeHexagon.
+const HEXAGON_POINTS = [
+  [-0.5, 0], [-0.25, 0.433012], [0.25, 0.433012],
+  [0.5, 0], [0.25, -0.433012], [-0.25, -0.433012],
+];
+const predefinedMasks = {
+  maskHoneycomb:  { pattern: "hex", hRepeat: 5, vRepeat: 5, rotation: 0,
+                    openingShape: "polygon", ow: 4, ol: 4, oradius: 0, oRotation: 30,
+                    polygon: HEXAGON_POINTS },
+  maskHexCircles: { pattern: "hex", hRepeat: 5, vRepeat: 5, rotation: 30,
+                    openingShape: "circle", ow: 0, ol: 0, oradius: 2, oRotation: 0 },
+  maskCircles:    { pattern: "square", hRepeat: 5, vRepeat: 5, rotation: 0,
+                    openingShape: "circle", ow: 0, ol: 0, oradius: 2, oRotation: 0 },
+  maskSquares:    { pattern: "square", hRepeat: 4, vRepeat: 4, rotation: 0,
+                    openingShape: "rectangle", ow: 2, ol: 2, oradius: 0, oRotation: 0 },
+  maskBars:       { pattern: "square", hRepeat: 0, vRepeat: 4, rotation: 0,
+                    openingShape: "rectangle", ow: 0, ol: 2, oradius: 2.5, oRotation: 0 },
+  maskOffsetBars: { pattern: "hex", hRepeat: 7, vRepeat: 2 * Math.sqrt(3), rotation: -30,
+                    openingShape: "roundedRect", ow: 10, ol: 2, oradius: 1, oRotation: 30 },
+};
+const MAX_MASK_CELLS = 256;
 
 // Build a rounded rectangle shape (2D) used for box outline and cutouts.
 function roundedRectShape(w, h, r) {
@@ -316,7 +344,7 @@ function shellContours(p, vertStyle) {
 // floor edges. The base wall carries the ridge groove at the seam:
 // ridgeHeight deep, groove boundary (wall - ridgeSlack) / 2 from the inner
 // face (generator subtrbaseRidge, YAPPgenerator_v3.scad).
-function buildBase(p, shell, materials) {
+function buildBase(p, shell, materials, brushes, evaluator) {
   const group = new THREE.Group();
   const wall = p.wallThickness;
   const [tbStyle, vertStyle] = boxStyles[p.boxType] || boxStyles[0];
@@ -363,6 +391,8 @@ function buildBase(p, shell, materials) {
             seamZ - grooveH, seamZ, [materials.wallOuter, materials.wallInner]);
   }
 
+  // Cut the cutout holes (issue #194) before any feature meshes are added.
+  applyCutouts(group, brushes, evaluator);
   return group;
 }
 
@@ -370,7 +400,7 @@ function buildBase(p, shell, materials) {
 // the base. The lid carries the ridge lip that plugs into the base groove:
 // lip height = newRidge(ridgeHeight) (ridgeGap clearance), lip boundary
 // (wall + ridgeSlack) / 2 from the inner face (generator removeLidRidge).
-function buildLid(p, shell, materials) {
+function buildLid(p, shell, materials, brushes, evaluator) {
   const group = new THREE.Group();
   const wall = p.wallThickness;
   const [tbStyle, vertStyle] = boxStyles[p.boxType] || boxStyles[0];
@@ -418,6 +448,9 @@ function buildLid(p, shell, materials) {
             seamZ - lipH, seamZ, [materials.lidOuter, materials.lidOuter]);
   }
 
+  // Cut the cutout holes (issue #194); side-face brushes are shared with the
+  // base so a seam-crossing cutout continues into the lid.
+  applyCutouts(group, brushes, evaluator);
   return group;
 }
 
@@ -479,53 +512,15 @@ function coordZ(item, p, shell, pcb) {
   return pcb.z + item[1];
 }
 
-// Place a cutout marker on a face. Cutouts are drawn as dark slabs slightly
-// proud of the wall surface so they are clearly visible. The slab thickness
-// follows the generator's cut depth (issue #183): depth 0 means auto (the
-// face's wall/plane thickness), otherwise abs(depth), each +0.04 so the cut
-// pierces the wall (YAPPgenerator_v3.scad:2367).
-//
-// Placement follows the generator (processFaceList and translate2Box_* in
-// YAPPgenerator_v3.scad) for the default PCB coordinate system (issue #178):
-// item[0] is the horizontal anchor and item[1] the vertical anchor of the
-// shape corner; width (item[2]) extends horizontally and length (item[3])
-// vertically on all four side faces. The shape geometry is corner-anchored
-// (see cutoutShape), so the marker's local origin is the entered position.
-function addCutoutToFace(group, face, item, p, shell, materials) {
-  const isSphere = item[5] === C.yappSphere;
-  const isRing = item[5] === C.yappRing;
-
-  const faceDepth = face === "lid" ? p.lidPlaneThickness
-                  : face === "base" ? p.basePlaneThickness
-                  : p.wallThickness;
-  const markerDepth = (item[6] || 0) === 0
-    ? faceDepth + 0.04
-    : Math.abs(item[6]) + 0.04;
-
-  // The sphere cutout is a 3D object, not an extruded 2D shape (issue #165).
-  let geo;
-  if (isSphere) {
-    geo = new THREE.SphereGeometry(Math.max(item[4] || 0, 0.1), 24, 16);
-  } else {
-    const shape = cutoutShape(item);
-    geo = new THREE.ExtrudeGeometry(shape, { depth: markerDepth, bevelEnabled: false, curveSegments: 16 });
-  }
-
-  const mesh = new THREE.Mesh(geo, materials.cut);
-
-  const pcb = getPCB(p, shell);
-  // Per-face placement, derived from the generator's face rotations and
-  // coordinate mapping. "anchor" is where the corner-anchored slab sits,
-  // "plane" is the wall surface point (used for the sphere centre), "normal"
-  // points outward from the wall, and basisX/basisY/basisZ map the shape's
-  // local X/Y/Z axes onto global directions. Each basis is right-handed.
-  const anchor = new THREE.Vector3();
+// Per-face placement frame, derived from the generator's face rotations and
+// coordinate mapping: the wall surface point ("plane"), the outward "normal",
+// and the in-plane basis vectors (width -> basisX, length -> basisY). Shared
+// by the hidden marker meshes and the CSG cutout brushes (issue #194).
+function faceFrame(face, item, p, shell, pcb) {
   const plane = new THREE.Vector3();
   const normal = new THREE.Vector3();
   const basisX = new THREE.Vector3();
   const basisY = new THREE.Vector3();
-  const basisZ = new THREE.Vector3();
-
   switch (face) {
     case "front": // plane X = shellLength; item[0] -> Y, item[1] -> Z
       plane.set(shell.shellLength, coordX(item, "front", p, shell, pcb), coordZ(item, p, shell, pcb));
@@ -564,6 +559,54 @@ function addCutoutToFace(group, face, item, p, shell, materials) {
       basisY.set(0, 1, 0);
       break;
   }
+  return { plane, normal, basisX, basisY };
+}
+
+// Place a cutout marker on a face. Cutouts are drawn as dark slabs slightly
+// proud of the wall surface so they are clearly visible. The slab thickness
+// follows the generator's cut depth (issue #183): depth 0 means auto (the
+// face's wall/plane thickness), otherwise abs(depth), each +0.04 so the cut
+// pierces the wall (YAPPgenerator_v3.scad:2367).
+//
+// Placement follows the generator (processFaceList and translate2Box_* in
+// YAPPgenerator_v3.scad) for the default PCB coordinate system (issue #178):
+// item[0] is the horizontal anchor and item[1] the vertical anchor of the
+// shape corner; width (item[2]) extends horizontally and length (item[3])
+// vertically on all four side faces. The shape geometry is corner-anchored
+// (see cutoutShape), so the marker's local origin is the entered position.
+function addCutoutToFace(group, face, item, p, shell, materials) {
+  const isSphere = item[5] === C.yappSphere;
+  const isRing = item[5] === C.yappRing;
+
+  const faceDepth = face === "lid" ? p.lidPlaneThickness
+                  : face === "base" ? p.basePlaneThickness
+                  : p.wallThickness;
+  const markerDepth = (item[6] || 0) === 0
+    ? faceDepth + 0.04
+    : Math.abs(item[6]) + 0.04;
+
+  // The sphere cutout is a 3D object, not an extruded 2D shape (issue #165).
+  let geo;
+  if (isSphere) {
+    geo = new THREE.SphereGeometry(Math.max(item[4] || 0, 0.1), 24, 16);
+  } else {
+    const shape = cutoutShape(item);
+    geo = new THREE.ExtrudeGeometry(shape, { depth: markerDepth, bevelEnabled: false, curveSegments: 16 });
+  }
+
+  const mesh = new THREE.Mesh(geo, materials.cut);
+
+  const pcb = getPCB(p, shell);
+  // Per-face placement, derived from the generator's face rotations and
+  // coordinate mapping (see faceFrame). "anchor" is where the corner-anchored
+  // slab sits; "plane" is the wall surface point (used for the sphere centre);
+  // "normal" points outward from the wall; basisX/basisY/basisZ map the
+  // shape's local X/Y/Z axes onto global directions. Each basis is
+  // right-handed.
+  const frame = faceFrame(face, item, p, shell, pcb);
+  const { plane, normal, basisX, basisY } = frame;
+  const anchor = new THREE.Vector3();
+  const basisZ = new THREE.Vector3();
 
   // The slab starts 0.15 proud of the wall surface and extrudes outward by
   // markerDepth, so every face uses the same anchor rule. With the
@@ -624,7 +667,221 @@ function addCutoutToFace(group, face, item, p, shell, materials) {
       }
     }
   }
+  // Issue #194: the cutout is now a real hole (CSG); the marker mesh stays
+  // hidden so the placement math remains testable (test-164/test-165 assert
+  // on it) and can be re-enabled as a debug overlay.
+  mesh.visible = false;
   group.add(mesh);
+}
+
+// Centred 2D opening shape for a mask cell (generator generateShape with
+// useCenter=true, YAPPgenerator_v3.scad:4592). Only the opening shapes the
+// predefined masks use are supported.
+function maskCellShape(mask, ow, ol, thickness) {
+  let shape;
+  if (mask.openingShape === "circle") {
+    shape = new THREE.Shape();
+    shape.absarc(0, 0, Math.max(mask.oradius || 0, 0.1), 0, Math.PI * 2, false);
+  } else if (mask.openingShape === "roundedRect") {
+    shape = roundedRectPath(new THREE.Shape(), ow, ol, Math.min(mask.oradius || 0, ow / 2, ol / 2));
+  } else if (mask.openingShape === "polygon" && mask.polygon) {
+    shape = new THREE.Shape();
+    shape.moveTo(mask.polygon[0][0] * ow, mask.polygon[0][1] * ol);
+    for (let i = 1; i < mask.polygon.length; i++) {
+      shape.lineTo(mask.polygon[i][0] * ow, mask.polygon[i][1] * ol);
+    }
+    shape.closePath();
+  } else {
+    shape = new THREE.Shape();
+    shape.moveTo(-ow / 2, -ol / 2);
+    shape.lineTo(ow / 2, -ol / 2);
+    shape.lineTo(ow / 2, ol / 2);
+    shape.lineTo(-ow / 2, ol / 2);
+    shape.closePath();
+  }
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: thickness, bevelEnabled: false, curveSegments: 8 });
+  // 2D shapes have no rotateZ in three.js; rotate the extruded prism.
+  if (mask.oRotation) geo.rotateZ(mask.oRotation * Math.PI / 180);
+  return geo;
+}
+
+// Mask solid: the tiled grid of cell prisms over the cutout bounding box,
+// mirroring genMask/genMaskfromParam (YAPPgenerator_v3.scad:4717-4811). The
+// cells are disjoint for the predefined masks, so they are merged without a
+// CSG union; the caller intersects the result with the cutout shape.
+// rotDeg = the mask's own grid rotation plus the n(c) rotation.
+function buildMaskSolid(maskName, hOffset, vOffset, rotation, cutW, cutH, z0, z1) {
+  const mask = predefinedMasks[maskName];
+  if (!mask) return null;
+  const rotDeg = mask.rotation + (rotation || 0);
+  let hRepeat = mask.hRepeat === 0 ? cutW : mask.hRepeat;
+  let vRepeat = mask.vRepeat === 0 ? cutH : mask.vRepeat;
+  if (hRepeat <= 0 || vRepeat <= 0) return null;
+  const rad = ((360 + rotDeg) % 90) * Math.PI / 180;
+  const s = Math.sin(rad);
+  const c = Math.cos(rad);
+  const rotatedHeight = s * cutW + c * cutH;
+  const rotatedWidth = s * cutH + c * cutW;
+  const ow = mask.ow === 0 ? cutW : mask.ow;
+  const ol = mask.ol === 0 ? cutH : mask.ol;
+  // Clamp the repeat distances when the cell count exceeds the cap, so a
+  // dense mask cannot explode the CSG tree (issue #138).
+  const est = (Math.floor(rotatedWidth / hRepeat) + 2) *
+              (Math.floor(rotatedHeight / vRepeat) + 2) *
+              (mask.pattern === "hex" ? 2 : 1);
+  if (est > MAX_MASK_CELLS) {
+    const k = Math.sqrt(est / MAX_MASK_CELLS);
+    hRepeat *= k;
+    vRepeat *= k;
+    console.warn("mask cell count clamped:", maskName);
+  }
+  const cellGeo = maskCellShape(mask, ow, ol, (z1 - z0) + 0.08);
+  const cells = [];
+  if (mask.pattern === "square") {
+    for (let h = -hRepeat; h <= rotatedWidth + hRepeat; h += hRepeat) {
+      for (let v = -vRepeat; v <= rotatedHeight + vRepeat; v += vRepeat) {
+        cells.push([h + (hOffset || 0), v + (vOffset || 0)]);
+      }
+    }
+  } else {
+    const hh = hRepeat;
+    const hv = Math.sqrt(3) * hRepeat / 2;
+    for (let h = -hh; h <= rotatedWidth + hh; h += hh) {
+      for (let v = -hv; v <= rotatedHeight + 2 * hv; v += 2 * hv) {
+        cells.push([h + (hOffset || 0), v + (vOffset || 0)]);
+        cells.push([h - hh / 2 + (hOffset || 0), v + hv + (vOffset || 0)]);
+      }
+    }
+  }
+  const geos = cells.map(([x, y]) => {
+    const g = cellGeo.clone();
+    g.translate(x, y, z0 - 0.04);
+    return g;
+  });
+  const merged = mergeGeometries(geos, false);
+  // Generator order: rotate(grid) then translate(-rw/2, -rh/2) -> applied to
+  // vertices: translate first, then rotate.
+  merged.translate(-rotatedWidth / 2, -rotatedHeight / 2, 0);
+  merged.rotateZ(rotDeg * Math.PI / 180);
+  return merged;
+}
+
+// World-space CSG brush for one cutout (issue #194): the piercing prism of
+// the cutout shape (or sphere), with ring connector bars subtracted and the
+// mask pattern intersected. Returns null when the cutout is disabled.
+function buildCutoutBrush(item, face, p, shell, materials, evaluator) {
+  if (item[8] === false) return null;
+  const faceDepth = face === "lid" ? p.lidPlaneThickness
+                  : face === "base" ? p.basePlaneThickness
+                  : p.wallThickness;
+  const brushDepth = (item[6] || 0) === 0 ? faceDepth + 0.08 : Math.abs(item[6]) + 0.08;
+  const pcb = getPCB(p, shell);
+  const frame = faceFrame(face, item, p, shell, pcb);
+  const fromInside = item[10] === C.yappFromInside;
+  const useCenter = item[13] === C.yappCenter;
+
+  if (item[5] === C.yappSphere) {
+    // Sphere solid; the centre offset along the normal follows item[2]
+    // (negative = below the surface), as in the generator.
+    const r = Math.max(item[4] || 0, 0.1);
+    const brush = new Brush(new THREE.SphereGeometry(r, 16, 12), materials.cut);
+    const off = fromInside ? -(faceDepth + (item[2] || 0)) : (item[2] || 0);
+    brush.position.copy(frame.plane).addScaledVector(frame.normal, off);
+    brush.updateMatrixWorld();
+    return brush;
+  }
+
+  // Piercing z-span in shape-local coords (local +z = outward from the wall).
+  const z1 = fromInside ? -faceDepth - 0.02 + brushDepth : 0.02;
+  const z0 = z1 - brushDepth;
+  const shape = cutoutShape(item);
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: brushDepth, bevelEnabled: false, curveSegments: 8 });
+  geo.translate(0, 0, z0);
+  let brush = new Brush(geo, materials.cut);
+
+  // Ring connector bars: remaining material inside the hole (generator
+  // connectorCount: width 0 none, >0 one bar, <0 cross).
+  if (item[5] === C.yappRing && (item[2] || 0) !== 0) {
+    const outer = Math.max(item[4] || 0, 0.2);
+    const barW = Math.abs(item[2]);
+    const barZ = (z0 + z1) / 2;
+    const bar1 = new THREE.BoxGeometry(barW, outer * 2, brushDepth + 0.2);
+    bar1.translate(outer, outer, barZ);
+    const bars = [bar1];
+    if (item[2] < 0) {
+      const bar2 = new THREE.BoxGeometry(outer * 2, barW, brushDepth + 0.2);
+      bar2.translate(outer, outer, barZ);
+      bars.push(bar2);
+    }
+    brush.updateMatrixWorld();
+    const barBrush = new Brush(mergeGeometries(bars, false), materials.cut);
+    barBrush.updateMatrixWorld();
+    const res = evaluator.evaluate(brush, barBrush, SUBTRACTION);
+    brush = new Brush(res.geometry, materials.cut);
+  }
+
+  // Mask (n(b)/n(c)): opening = shape INTERSECT mask pattern. The tiling
+  // extents come from the shape bounding box (the generator uses the cutout
+  // width/length, which are 0 for circle/sphere shapes).
+  if (item[14] && predefinedMasks[item[14]]) {
+    brush.geometry.computeBoundingBox();
+    const bb = brush.geometry.boundingBox;
+    const maskGeo = buildMaskSolid(item[14], item[15], item[16], item[17],
+      bb.max.x - bb.min.x, bb.max.y - bb.min.y, z0, z1);
+    if (maskGeo) {
+      maskGeo.translate((bb.max.x + bb.min.x) / 2, (bb.max.y + bb.min.y) / 2, 0);
+      brush.updateMatrixWorld();
+      const maskBrush = new Brush(maskGeo, materials.cut);
+      maskBrush.updateMatrixWorld();
+      const res = evaluator.evaluate(brush, maskBrush, INTERSECTION);
+      brush = new Brush(res.geometry, materials.cut);
+    }
+  }
+
+  // World placement: the shape corner sits at the plane point; yappCenter
+  // (n(e)) shifts the anchor so the shape centre lands on the position.
+  const anchor = frame.plane.clone();
+  if (useCenter) {
+    const halfW = Math.max(item[2] || 0, 0.1) / 2;
+    const halfL = Math.max(item[3] || 0, 0.1) / 2;
+    anchor.addScaledVector(frame.basisX, -halfW);
+    anchor.addScaledVector(frame.basisY, -halfL);
+  }
+  brush.position.copy(anchor);
+  brush.quaternion.setFromRotationMatrix(
+    new THREE.Matrix4().makeBasis(frame.basisX, frame.basisY, frame.normal));
+  brush.rotateZ((item[7] || 0) * Math.PI / 180);
+  brush.updateMatrixWorld();
+  return brush;
+}
+
+// Subtract every brush from every shell mesh it overlaps (issue #194). Each
+// part only removes its own material, so a side-face cutout crossing the
+// seam leaves complementary openings in base and lid that align when
+// assembled (generator makeCutouts, YAPPgenerator_v3.scad:2214-2232). The
+// AABB guard keeps non-overlapping meshes free of CSG calls.
+function applyCutouts(group, brushes, evaluator) {
+  if (!brushes || brushes.length === 0) return;
+  for (const brush of brushes) {
+    brush.updateMatrixWorld();
+    const brushBox = new THREE.Box3().setFromObject(brush);
+    for (const mesh of [...group.children]) {
+      if (!mesh.isMesh) continue;
+      const meshBox = new THREE.Box3().setFromObject(mesh);
+      if (!brushBox.intersectsBox(meshBox)) continue;
+      const target = new Brush(mesh.geometry, mesh.material);
+      target.position.copy(mesh.position);
+      target.quaternion.copy(mesh.quaternion);
+      target.updateMatrixWorld();
+      const result = evaluator.evaluate(target, brush, SUBTRACTION);
+      // The result geometry is in the target's local frame.
+      result.position.copy(mesh.position);
+      result.quaternion.copy(mesh.quaternion);
+      mesh.geometry.dispose();
+      mesh.parent.remove(mesh);
+      group.add(result);
+    }
+  }
 }
 
 // --- Feature arrays (issue #150) ---
@@ -1094,8 +1351,27 @@ export function buildBoxPreview(state, options = {}) {
     }),
   };
 
+  // CSG brushes for the cutout holes (issue #194). Side-face cutouts are
+  // shared between base and lid so a seam-crossing cutout continues into
+  // both parts; cutoutsBase/cutoutsLid are part-specific (generator
+  // makeCutouts, YAPPgenerator_v3.scad:2214-2232).
+  const evaluator = new Evaluator();
+  const sideBrushes = [];
+  for (const face of ["front", "back", "left", "right"]) {
+    for (const item of state["cutouts" + face.charAt(0).toUpperCase() + face.slice(1)] || []) {
+      const brush = buildCutoutBrush(item, face, p, shell, materials, evaluator);
+      if (brush) sideBrushes.push(brush);
+    }
+  }
+  const baseBrushes = sideBrushes.concat((state.cutoutsBase || [])
+    .map(item => buildCutoutBrush(item, "base", p, shell, materials, evaluator))
+    .filter(Boolean));
+  const lidBrushes = sideBrushes.concat((state.cutoutsLid || [])
+    .map(item => buildCutoutBrush(item, "lid", p, shell, materials, evaluator))
+    .filter(Boolean));
+
   if (options.showBase !== false) {
-    const baseGroup = buildBase(p, shell, materials);
+    const baseGroup = buildBase(p, shell, materials, baseBrushes, evaluator);
     for (const face of ["front", "back", "left", "right", "base"]) {
       for (const item of state["cutouts" + face.charAt(0).toUpperCase() + face.slice(1)] || []) {
         if (item[8] === false) continue; // disabled cutout: hide in preview
@@ -1118,7 +1394,7 @@ export function buildBoxPreview(state, options = {}) {
   }
 
   if (options.showLid !== false) {
-    const lidGroup = buildLid(p, shell, materials);
+    const lidGroup = buildLid(p, shell, materials, lidBrushes, evaluator);
     for (const item of state.cutoutsLid || []) {
       if (item[8] === false) continue; // disabled cutout: hide in preview
       addCutoutToFace(lidGroup, "lid", item, p, shell, materials);

@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Test #207</title>
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
+  "three-bvh-csg": "https://cdn.jsdelivr.net/npm/three-bvh-csg@0.0.16/src/index.js",
+  "three-mesh-bvh": "https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.7.3/src/index.js" } }
+</script>
+</head>
+<body>
+<pre id="out">RUNNING</pre>
+<script>
+window.addEventListener("error", e => {
+  document.getElementById("out").textContent = "ERROR: " + e.message + "\n" + (e.error && e.error.stack || "");
+});
+</script>
+<script type="module">
+import * as THREE from "three";
+import { defaultState } from "./yappStateDefaults.js?v=21";
+import { computeShell, yappConstants as C } from "./yappState.js?v=21";
+import { buildBoxPreview } from "./yappGeometry.js?v=21";
+
+const lines = [];
+let fails = 0;
+function check(name, cond, detail) {
+  lines.push(`${cond ? "PASS" : "FAIL"} ${name}${detail ? " :: " + detail : ""}`);
+  if (!cond) fails++;
+}
+
+// Issue #207: three-bvh-csg 0.0.16 bakes the result geometry into world
+// coordinates, so applyCutouts must not re-apply the mesh transform. Every
+// visible mesh of a part must stay inside that part's extents once cutouts
+// are applied.
+const CUT_COLOR = 0x44506a;
+const EPS = 0.1;
+
+function visibleMeshes(group) {
+  const out = [];
+  group.traverse(o => { if (o.isMesh && o.visible) out.push(o); });
+  return out;
+}
+
+function worstViolation(group, min, max) {
+  // Largest amount any visible mesh pokes outside the given Box3.
+  let worst = 0;
+  for (const m of visibleMeshes(group)) {
+    const b = new THREE.Box3().setFromObject(m);
+    for (let i = 0; i < 3; i++) {
+      worst = Math.max(worst, min.getComponent(i) - b.min.getComponent(i),
+        b.max.getComponent(i) - max.getComponent(i));
+    }
+  }
+  return worst;
+}
+
+function cutGroupCount(group) {
+  let n = 0;
+  for (const m of visibleMeshes(group)) {
+    if (!Array.isArray(m.material)) continue;
+    for (const gr of m.geometry.groups) {
+      const mat = m.material[gr.materialIndex];
+      if (mat && mat.color && mat.color.getHex() === CUT_COLOR && gr.count > 0) n++;
+    }
+  }
+  return n;
+}
+
+const s = defaultState();
+s.box.showSideBySide = false;
+s.box.onLidGap = 0;
+const shell = computeShell(s.box);
+const seamZ = s.box.basePlaneThickness + s.box.baseWallHeight;
+const lipH = (s.box.ridgeHeight || 0) > (s.box.ridgeGap || 0)
+  ? (s.box.ridgeHeight || 0) - (s.box.ridgeGap || 0)
+  : (s.box.ridgeHeight || 0);
+
+const baseMin = new THREE.Vector3(-EPS, -EPS, -EPS);
+const baseMax = new THREE.Vector3(shell.shellLength + EPS, shell.shellWidth + EPS, seamZ + EPS);
+const lidMin = new THREE.Vector3(-EPS, -EPS, seamZ - lipH - EPS);
+const lidMax = new THREE.Vector3(shell.shellLength + EPS, shell.shellWidth + EPS, shell.shellHeight + EPS);
+
+// --- 1. base with the default Add-cutout entry stays in the shell extents ---
+{
+  const st = defaultState();
+  st.box.showSideBySide = false;
+  st.cutoutsFront = [[10, 10, 10, 10, 0, C.yappRectangle, 0, 0, true, ""]];
+  const g = buildBoxPreview(st, { showBase: true, showLid: false, showPcb: false });
+  check("base extent: meshes stay in shell", worstViolation(g, baseMin, baseMax) <= 0,
+    worstViolation(g, baseMin, baseMax).toFixed(2));
+  check("base extent: cut happened", cutGroupCount(g) > 0, String(cutGroupCount(g)));
+}
+
+// --- 2. hole really is cut: a ray through the opening enters the box ---
+{
+  const dummyCam = new THREE.PerspectiveCamera();
+  const ray = new THREE.Raycaster(new THREE.Vector3(shell.shellLength + 10,
+    s.box.wallThickness + 27.5, s.box.standoffHeight + s.box.pcbThickness
+    + s.box.basePlaneThickness + 15), new THREE.Vector3(-1, 0, 0));
+  ray.camera = dummyCam;
+  const g = buildBoxPreview((() => {
+    const st = defaultState();
+    st.box.showSideBySide = false;
+    st.cutoutsFront = [[20, 10, 15, 10, 0, C.yappRectangle, 0, 0, true, ""]];
+    return st;
+  })(), { showBase: true, showLid: false, showPcb: false });
+  const hits = ray.intersectObject(g, true).filter(h => h.object.visible);
+  check("hole: ray enters box", hits.length > 0 && hits[0].point.x < shell.shellLength,
+    hits.length ? hits[0].point.x.toFixed(2) : "none");
+}
+
+// --- 3. lid with a lid cutout stays in the lid extents ---
+{
+  const st = defaultState();
+  st.box.showSideBySide = false;
+  st.cutoutsLid = [[20, 10, 15, 10, 0, C.yappRectangle, 0, 0, true, ""]];
+  const g = buildBoxPreview(st, { showBase: false, showLid: true, showPcb: false });
+  check("lid extent: meshes stay in shell", worstViolation(g, lidMin, lidMax) <= 0,
+    worstViolation(g, lidMin, lidMax).toFixed(2));
+  check("lid extent: cut happened", cutGroupCount(g) > 0, String(cutGroupCount(g)));
+}
+
+// --- 4. seam-crossing cutout opens both base and lid, parts stay in frame ---
+{
+  const st = defaultState();
+  st.box.showSideBySide = false;
+  st.cutoutsFront = [[20, -6, 15, 40, 0, C.yappRectangle, 0, 0, true, ""]];
+  const gb = buildBoxPreview(st, { showBase: true, showLid: false, showPcb: false });
+  const gl = buildBoxPreview(st, { showBase: false, showLid: true, showPcb: false });
+  check("seam: base opening", cutGroupCount(gb) > 0, String(cutGroupCount(gb)));
+  check("seam: lid opening", cutGroupCount(gl) > 0, String(cutGroupCount(gl)));
+  check("seam: base stays in shell", worstViolation(gb, baseMin, baseMax) <= 0,
+    worstViolation(gb, baseMin, baseMax).toFixed(2));
+  check("seam: lid stays in shell", worstViolation(gl, lidMin, lidMax) <= 0,
+    worstViolation(gl, lidMin, lidMax).toFixed(2));
+}
+
+// --- 5. no cutouts: unchanged shell extents (control case) ---
+{
+  const g = buildBoxPreview(defaultState(), { showBase: true, showLid: true, showPcb: false });
+  const allMin = new THREE.Vector3(-EPS, -EPS, -EPS);
+  const allMax = new THREE.Vector3(shell.shellLength + EPS, shell.shellWidth + EPS, shell.shellHeight + EPS);
+  check("no cutouts: nothing violates shell extents", worstViolation(g, allMin, allMax) <= 0,
+    worstViolation(g, allMin, allMax).toFixed(2));
+}
+
+lines.push(fails === 0 ? "ALL PASS" : `${fails} FAILURES`);
+document.getElementById("out").textContent = lines.join("\n");
+</script>
+</body>
+</html>

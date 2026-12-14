@@ -1,4 +1,4 @@
-// fileVersion: [15] - 14-12-2026 - 19:25
+// fileVersion: [16] - 14-12-2026 - 21:09
 // Central state for the YAPP_Box interactive manual.
 // Mirrors the parameter names and defaults of YAPP_Template_v3.scad.
 
@@ -111,8 +111,8 @@ export const boxStyles = [
 
 // Default box parameters live in yappStateDefaults.js so "Reset to defaults"
 // can rebuild a fresh copy; re-exported here for existing importers.
-export { defaultBoxParams } from "./yappStateDefaults.js?v=21";
-import { defaultBoxParams, defaultState } from "./yappStateDefaults.js?v=21";
+export { defaultBoxParams } from "./yappStateDefaults.js?v=22";
+import { defaultBoxParams, defaultState } from "./yappStateDefaults.js?v=22";
 
 // Derived shell dimensions, same formulas as YAPPgenerator_v3.scad.
 export function computeShell(p) {
@@ -163,7 +163,15 @@ export function getPCB(p, shell) {
 //                  mountPart = n(c) "base" | "lid"; center = n(d) yappCenter;
 //                  altOrigin = n(e) yappAltOrigin; filletRadius 0 = auto)
 //   lightTubes:   [posx, posy, tubeLength, tubeWidth, tubeWall, gapAbovePcb,
-//                  type, lensThickness] (lensThickness 0 = none)
+//                  type, lensThickness, heightToTopOfPcb, filletRadius,
+//                  coordSystem, altOrigin, noFillet, pcbName]
+//                  (lensThickness 0 = open hole, heightToTopOfPcb 0 =
+//                  standoffHeight + pcbThickness, filletRadius 0 = auto,
+//                  coordSystem = n(a) "yappCoordPCB" | "yappCoordBox" |
+//                  "yappCoordBoxInside"; altOrigin = n(b) yappAltOrigin
+//                  (Top/Back/Right faces only); noFillet = n(c)
+//                  yappNoFillet; pcbName = n(d), "Main" in the single-PCB
+//                  manual; issue #196)
 //   pushButtons:  [posx, posy, capLength, capWidth, capRadius, capAboveLid,
 //                  switchHeight, switchTravel, poleDiameter, heightToTopOfPcb,
 //                  shape]               (heightToTopOfPcb 0 = standoffHeight +

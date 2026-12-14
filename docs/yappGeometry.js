@@ -1,4 +1,4 @@
-// fileVersion: [17] - 14-12-2026 - 19:25
+// fileVersion: [18] - 14-12-2026 - 21:09
 // Simplified 3D geometry builder for the YAPP_Box preview.
 // The box is built as an assembly of opaque slabs (floor, four walls, lid)
 // so faces and contours are clearly visible against the light background.
@@ -7,7 +7,7 @@
 import * as THREE from "three";
 import { Brush, Evaluator, SUBTRACTION, INTERSECTION } from "three-bvh-csg";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { computeShell, getPCB, yappConstants, boxStyles, boxMountFaces } from "./yappState.js?v=21";
+import { computeShell, getPCB, resolveStandoffHeight, yappConstants, boxStyles, boxMountFaces } from "./yappState.js?v=22";
 
 const C = yappConstants;
 
@@ -1011,34 +1011,116 @@ function addBoxMounts(group, p, shell, mounts, part) {
   }
 }
 
-// Light tubes: translucent tubes through the lid. The tube spans from the
-// lid plane down to gapAbovePcb (p5) above the PCB top (issue #165):
-// the generator centres the tube at pcbTop2Lid/2 with that height
-// (buildLightTubes, YAPPgenerator_v3.scad:2740-2756). lensThickness (p7,
-// default 0) shortens the cutout depth in the lid; the tube body itself is
-// unaffected in the preview.
-function addLightTubes(group, p, shell, tubes) {
+// Light tube position resolution (issue #196). Mirrors the generator's
+// getCoordSystem/translate2Box_X/Y for the lid face
+// (YAPPgenerator_v3.scad:5830-5899): yappCoordPCB (default, n(a)) anchors
+// at the PCB corner with no mirroring on the lid; yappCoordBox measures
+// from the box corner and is mirrored by yappAltOrigin (n(b));
+// yappCoordBoxInside measures from the inner wall face, also mirrored by
+// yappAltOrigin. The n(d) PCB name resolves against the single manual PCB
+// ("Main"), as for cutouts.
+function lightTubeXY(t, p, shell) {
   const pcb = getPCB(p, shell);
-  for (const t of tubes || []) {
-    const [posx, posy, len, wid, wall, gapAbovePcb, type] = t;
-    const topZ = shell.shellHeight - p.lidPlaneThickness;
-    const bottomZ = pcb.z + (gapAbovePcb || 0);
-    const h = Math.max(topZ - bottomZ, p.lidPlaneThickness);
-    const z = topZ - h / 2;
-    let geo;
-    if (type === "circle") {
-      const r = Math.max(len, wid) / 2 + wall;
-      geo = new THREE.CylinderGeometry(r, r, h, 24);
-    } else {
-      // Generator (buildLightTubes, YAPPgenerator_v3.scad:2756): cube X =
-      // tubeWidth + 2*wall, Y = tubeLength + 2*wall (issue #183).
-      geo = new THREE.BoxGeometry(wid + 2 * wall, len + 2 * wall, h);
-    }
-    const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0xffffaa, transparent: true, opacity: 0.6 }));
-    mesh.position.set(pcb.x + posx, pcb.y + posy, z);
-    if (type === "circle") mesh.rotation.x = Math.PI / 2;
-    group.add(mesh);
+  const coord = t[10] || "yappCoordPCB";
+  const alt = t[11] === true;
+  if (coord === "yappCoordBox") {
+    return [alt ? shell.shellLength - t[0] : t[0], t[1]];
   }
+  if (coord === "yappCoordBoxInside") {
+    return [alt ? shell.shellInsideLength - t[0] + p.wallThickness : t[0] + p.wallThickness,
+            t[1] + p.wallThickness];
+  }
+  return [pcb.x + t[0], pcb.y + t[1]];
+}
+
+// Circle tolerance for the tube type (p6): the manual stores "circle"/
+// "rectangle", generator arrays carry the yappCircle/yappRectangle
+// sentinels (issue #196).
+function lightTubeIsCircle(t) {
+  const v = t[6];
+  return v === "circle" || v === "yappCircle" || v === yappConstants.yappCircle;
+}
+
+// Light tubes: hollow translucent tubes hanging from the lid plane down to
+// gapAbovePcb (p5) above the PCB top (issue #165). The bottom follows the
+// Height to top of PCB (p8, default standoffHeight + pcbThickness) plus the
+// gap; the generator centres the tube at pcbTop2Lid/2 with that height
+// (buildLightTubes, YAPPgenerator_v3.scad:2703-2775). The tube body is
+// hollow: the generator subtracts the bore (tubeWidth x tubeLength, circle
+// bore diameter = tubeWidth) from the outer solid (tubeWall added on both
+// sides); the preview mirrors that with a CSG subtraction (issue #196).
+// lensThickness (p7, default 0) is honoured by the lid hole
+// (buildLightTubeBrush): material is left on top of the lid, 0 = open hole.
+function addLightTubes(group, p, shell, tubes) {
+  const evaluator = new Evaluator();
+  const mat = new THREE.MeshStandardMaterial({ color: 0xffffaa, transparent: true, opacity: 0.6 });
+  for (const t of tubes || []) {
+    const [x, y] = lightTubeXY(t, p, shell);
+    const wall = Math.max(t[4] || 0, 0);
+    const len = Math.max(t[2] || 0, 0.1);
+    const wid = Math.max(t[3] || 0, 0.1);
+    // Bottom of the tube: p8 above the base plane plus gapAbovePcb; p8 = 0
+    // falls back to standoffHeight + pcbThickness (generator default,
+    // getParamWithDefault).
+    const defTop = resolveStandoffHeight(p, shell) + p.pcbThickness;
+    const toTop = t[8] > 0 ? t[8] : defTop;
+    const topZ = shell.shellHeight - p.lidPlaneThickness;
+    const bottomZ = p.basePlaneThickness + toTop + (t[5] || 0);
+    const h = Math.max(topZ - bottomZ, p.lidPlaneThickness);
+    const zc = topZ - h / 2;
+    // Outer solid minus the bore, extended past both ends so the tube is
+    // open (generator circle: :2741-2753, rectangle: :2755-2764).
+    let outer;
+    let bore;
+    if (lightTubeIsCircle(t)) {
+      const r = Math.max(wid, len) / 2 + wall;
+      outer = new THREE.CylinderGeometry(r, r, h, 24);
+      outer.rotateX(Math.PI / 2);
+      bore = new THREE.CylinderGeometry(wid / 2, wid / 2, h + 0.2, 24);
+      bore.rotateX(Math.PI / 2);
+    } else {
+      // Generator (:2756): cube X = tubeWidth + 2*wall, Y = tubeLength +
+      // 2*wall (issue #183).
+      outer = new THREE.BoxGeometry(wid + 2 * wall, len + 2 * wall, h);
+      bore = new THREE.BoxGeometry(wid, len, h + 0.2);
+    }
+    outer.translate(x, y, zc);
+    bore.translate(x, y, zc);
+    const outerBrush = new Brush(outer, mat);
+    const boreBrush = new Brush(bore, mat);
+    outerBrush.updateMatrixWorld();
+    boreBrush.updateMatrixWorld();
+    const result = evaluator.evaluate(outerBrush, boreBrush, SUBTRACTION);
+    group.add(new THREE.Mesh(result.geometry, mat));
+  }
+}
+
+// CSG brush for the light-tube hole through the lid (issue #196): the
+// generator's lightTubeCutout (YAPPgenerator_v3.scad:2665-2699) pierces the
+// lid plane and leaves lensThickness (p7) of material on top; 0 = open
+// hole. Circle hole diameter = tubeLength (generator cutout radius
+// tLength/2), rectangle hole = tubeWidth x tubeLength.
+function buildLightTubeBrush(t, p, shell, materials) {
+  const [x, y] = lightTubeXY(t, p, shell);
+  const lens = Math.max(t[7] || 0, 0);
+  // lensThickness covering the whole lid plane leaves no hole at all.
+  if (p.lidPlaneThickness - lens <= 0) return null;
+  // The hole runs from below the lid plane up to the remaining lens
+  // material; with lens = 0 it pierces the lid top for a clean open hole.
+  const z0 = shell.shellHeight - p.lidPlaneThickness - 0.04;
+  const z1 = shell.shellHeight - lens + (lens <= 0 ? 0.04 : 0);
+  let geo;
+  if (lightTubeIsCircle(t)) {
+    const r = Math.max(t[2] || 0, 0.1) / 2;
+    geo = new THREE.CylinderGeometry(r, r, z1 - z0, 24);
+    geo.rotateX(Math.PI / 2);
+  } else {
+    geo = new THREE.BoxGeometry(Math.max(t[3] || 0, 0.1), Math.max(t[2] || 0, 0.1), z1 - z0);
+  }
+  geo.translate(x, y, (z0 + z1) / 2);
+  const brush = new Brush(geo, materials.cut);
+  brush.updateMatrixWorld();
+  return brush;
 }
 
 // Push buttons: cap sticking above the lid.
@@ -1456,9 +1538,15 @@ export function buildBoxPreview(state, options = {}) {
   const baseBrushes = sideBrushes.concat((state.cutoutsBase || [])
     .map(item => buildCutoutBrush(item, "base", p, shell, materials, evaluator))
     .filter(Boolean));
-  const lidBrushes = sideBrushes.concat((state.cutoutsLid || [])
-    .map(item => buildCutoutBrush(item, "lid", p, shell, materials, evaluator))
-    .filter(Boolean));
+  // Light-tube holes pierce the lid plane (issue #196); they are lid-only,
+  // like the generator's lightTubeCutout.
+  const lidBrushes = sideBrushes
+    .concat((state.cutoutsLid || [])
+      .map(item => buildCutoutBrush(item, "lid", p, shell, materials, evaluator))
+      .filter(Boolean))
+    .concat((state.lightTubes || [])
+      .map(item => buildLightTubeBrush(item, p, shell, materials))
+      .filter(Boolean));
 
   if (options.showBase !== false) {
     const baseGroup = buildBase(p, shell, materials, baseBrushes, evaluator);

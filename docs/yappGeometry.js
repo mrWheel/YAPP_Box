@@ -1,4 +1,4 @@
-// fileVersion: [13] - 14-12-2026 - 13:40
+// fileVersion: [14] - 14-12-2026 - 14:14
 // Simplified 3D geometry builder for the YAPP_Box preview.
 // The box is built as an assembly of opaque slabs (floor, four walls, lid)
 // so faces and contours are clearly visible against the light background.
@@ -837,6 +837,122 @@ function addRidgeExtensions(group, p, shell, arrays) {
   }
 }
 
+// Snap joins: cylinders across the seam on the selected faces (issue #192).
+// Generator (printSnapJoins, YAPPgenerator_v3.scad:1183-1420): snap diameter
+// = wallThickness (diamond: wallThickness/sqrt(2)), z at the seam minus half
+// the diameter, clamped to stay roundRadius + width/2 from the corners.
+// n(b) = yappSymmetric mirrors the snap on the opposite side; n(c) =
+// yappRectangle makes a diamond snap (drawn as a smaller cylinder).
+function addSnapJoins(group, p, shell, snaps) {
+  const seamZ = p.basePlaneThickness + p.baseWallHeight;
+  const wall = p.wallThickness;
+  for (const s of snaps || []) {
+    const [pos, width, faces, useCenter, symmetric, diamond] = s;
+    const diam = diamond ? wall / Math.SQRT2 : wall;
+    const z = seamZ - diam / 2;
+    const w = Math.max(width || 0, 1);
+    const minA = (p.roundRadius || 0) + w / 2;
+    const start = useCenter === C.yappCenter ? pos - w / 2 : pos;
+    for (const face of Array.isArray(faces) ? faces : [faces]) {
+      const sideLength = (face === "left" || face === "right") ? shell.shellLength : shell.shellWidth;
+      const aPos = Math.min(Math.max(start + w / 2, minA), sideLength - minA);
+      const positions = [[aPos - w / 2]];
+      if (symmetric === C.yappSymmetric) positions.push([sideLength - (aPos + w / 2)]);
+      for (const [x] of positions) {
+        const geo = new THREE.CylinderGeometry(diam / 2, diam / 2, w, 16);
+        const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x4477cc }));
+        if (face === "left" || face === "right") {
+          mesh.rotation.z = Math.PI / 2;
+          mesh.position.set(x + w / 2, face === "left" ? wall / 2 : shell.shellWidth - wall / 2, z);
+        } else {
+          mesh.rotation.x = Math.PI / 2;
+          mesh.position.set(face === "front" ? shell.shellLength - wall / 2 : wall / 2, x + w / 2, z);
+        }
+        group.add(mesh);
+      }
+    }
+  }
+}
+
+// Images plane: a marker slab at the entered position on the selected plane
+// (issue #192). The generator imports the SVG (drawImages,
+// YAPPgenerator_v3.scad:3235+); the preview shows a translucent plate sized
+// by the entered position, positive depth = cut into the case, negative =
+// raised. Scale (p6) multiplies the plate size.
+function addImagesPlane(group, p, shell, images) {
+  for (const img of images || []) {
+    const [posA, posB, , depth, plane, , scaleBy] = img;
+    const s = Math.max(scaleBy || 1, 0.01);
+    const w = 20 * s;
+    const h = 15 * s;
+    const t = Math.max(Math.abs(depth || 0.6), 0.2);
+    const out = depth < 0 ? 0.3 : 0.05;
+    let geo;
+    let pos;
+    let rotZ = 0;
+    if (plane === "lid") {
+      geo = new THREE.BoxGeometry(w, h, t);
+      pos = new THREE.Vector3(posA, posB, shell.shellHeight + (depth < 0 ? out : -t / 2));
+      rotZ = (img[2] || 0) * Math.PI / 180;
+    } else if (plane === "base") {
+      geo = new THREE.BoxGeometry(w, h, t);
+      pos = new THREE.Vector3(posA, posB, depth < 0 ? -out : t / 2);
+      rotZ = (img[2] || 0) * Math.PI / 180;
+    } else {
+      // Vertical faces: plate lies in the face plane.
+      const normal = new THREE.Vector3(
+        plane === "front" ? 1 : plane === "back" ? -1 : 0,
+        plane === "left" ? -1 : plane === "right" ? 1 : 0, 0);
+      geo = new THREE.BoxGeometry(w, t, h);
+      if (plane === "front" || plane === "back") {
+        pos = new THREE.Vector3(plane === "front" ? shell.shellLength + out : -out, posA, posB);
+      } else {
+        pos = new THREE.Vector3(posA, plane === "left" ? -out : shell.shellWidth + out, posB);
+      }
+      rotZ = (img[2] || 0) * Math.PI / 180;
+    }
+    const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({
+      color: 0x88aacc, transparent: true, opacity: 0.55 }));
+    mesh.position.copy(pos);
+    if (plane === "lid" || plane === "base") mesh.rotation.z = rotZ;
+    group.add(mesh);
+  }
+}
+
+// Display mounts (issue #192): a lid cutout for the display window plus
+// mounting posts. Generator (addDisplayMounts, YAPPgenerator_v3.scad:5385-
+// 5484): the face plate spans max(display + pin insets, window + 2*wall);
+// posts rise from the lid plane down towards the PCB. Simplified preview:
+// the cutout slab and four posts at the pin positions.
+function addDisplayMounts(group, p, shell, mounts) {
+  const wall = p.wallThickness;
+  for (const m of mounts || []) {
+    const [posX, posY, dispW, dispH, pinInsetH, pinInsetV, pinD,
+           , , , winW, winH] = m;
+    // Generator: faceWidth = max(displayWidth + (pinInsetH - pinD/2 - postOverhang) * -2,
+    // windowWidth + wall*2); postOverhang defaults to pinDiameter (issue #192).
+    const postOverhang = pinD || 0;
+    const faceW = Math.max(dispW + (pinInsetH - pinD / 2 - postOverhang) * -2, winW + wall * 2);
+    const faceH = Math.max(dispH + (pinInsetV - pinD / 2 - postOverhang) * -2, winH + wall * 2);
+    // Cutout slab in the lid plane.
+    const cutGeo = new THREE.BoxGeometry(Math.max(faceW, 1), Math.max(faceH, 1), p.lidPlaneThickness + 0.1);
+    const cut = new THREE.Mesh(cutGeo, new THREE.MeshStandardMaterial({
+      color: 0x44506a, transparent: true, opacity: 0.85 }));
+    cut.position.set(posX + faceW / 2, posY + faceH / 2, shell.shellHeight - p.lidPlaneThickness / 2);
+    group.add(cut);
+    // Four posts at the pin positions (inset from the display corners).
+    const postR = Math.max(pinD / 2, 0.5);
+    const postH = Math.max(p.standoffHeight + p.pcbThickness, 1);
+    for (const [dx, dy] of [[pinInsetH, pinInsetV], [dispW - pinInsetH, pinInsetV],
+                            [pinInsetH, dispH - pinInsetV], [dispW - pinInsetH, dispH - pinInsetV]]) {
+      const postGeo = new THREE.CylinderGeometry(postR, postR, postH, 12);
+      const post = new THREE.Mesh(postGeo, new THREE.MeshStandardMaterial({ color: 0x888888 }));
+      post.position.set(posX + dx, posY + dy, shell.shellHeight - p.lidPlaneThickness - postH / 2);
+      group.add(post);
+    }
+  }
+}
+
 // Small text sprite used for axis tick and axis letter labels.
 function makeTextSprite(text) {
   const canvas = document.createElement("canvas");
@@ -945,6 +1061,8 @@ export function buildBoxPreview(state, options = {}) {
     addPcbStands(baseGroup, p, shell, state.pcbStands);
     addConnectors(baseGroup, p, shell, state.connectors);
     addBoxMounts(baseGroup, p, shell, state.boxMounts);
+    addSnapJoins(baseGroup, p, shell, state.snapJoins);
+    addImagesPlane(baseGroup, p, shell, (state.imagesPlane || []).filter(i => i[4] !== "lid"));
     addRidgeExtensions(baseGroup, p, shell, [
       ["left", state.ridgeExtLeft],
       ["right", state.ridgeExtRight],
@@ -963,6 +1081,8 @@ export function buildBoxPreview(state, options = {}) {
     }
     addLightTubes(lidGroup, p, shell, state.lightTubes);
     addPushButtons(lidGroup, p, shell, state.pushButtons);
+    addDisplayMounts(lidGroup, p, shell, state.displayMounts);
+    addImagesPlane(lidGroup, p, shell, (state.imagesPlane || []).filter(i => i[4] === "lid"));
     addLabels(lidGroup, p, shell, (state.labelsPlane || []).filter(l => l[4] === "lid"));
 
     // Layout: side by side (flipped next to the base, outside-up like the

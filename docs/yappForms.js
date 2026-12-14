@@ -1,4 +1,4 @@
-// fileVersion: [13] - 14-12-2026 - 13:40
+// fileVersion: [14] - 14-12-2026 - 14:14
 // Form builders for the interactive manual pages.
 
 import { state, updateBoxParam, defaultBoxParams, shapeNames, faceNames, yappConstants, notify } from "./yappState.js?v=18";
@@ -441,6 +441,65 @@ export const featureEditors = [
       { label: "Text (p7)", index: 7, type: "text" },
     ],
     makeItem: () => [10, 10, 0, 0.6, "front", "Liberation Sans", 6, "Label"],
+  },
+  {
+    arrayName: "snapJoins", title: "SnapJoins",
+    fields: [
+      { label: "Position (p0)", index: 0, type: "number" },
+      { label: "Width (p1)", index: 1, type: "number" },
+      { label: "Face (p2)", index: 2, type: "select", options: faceOptions },
+      { label: "Centre (n(a), yappCenter)", index: 3, type: "select", options: [
+        { value: undefined, label: "Off (default)" },
+        { value: -30400, label: "yappCenter" },
+      ] },
+      { label: "Symmetric (n(b), yappSymmetric)", index: 4, type: "select", options: [
+        { value: undefined, label: "Off (default)" },
+        { value: -30402, label: "yappSymmetric" },
+      ] },
+      { label: "Diamond (n(c), yappRectangle)", index: 5, type: "select", options: [
+        { value: undefined, label: "Off (default)" },
+        { value: -30000, label: "yappRectangle (diamond)" },
+      ] },
+    ],
+    makeItem: () => [50, 8, "front", undefined, undefined, undefined],
+  },
+  {
+    arrayName: "imagesPlane", title: "Images",
+    fields: [
+      { label: "Position X (p0)", index: 0, type: "number" },
+      { label: "Position Y (p1)", index: 1, type: "number" },
+      { label: "Rotation deg (p2)", index: 2, type: "number" },
+      { label: "Depth (p3, + = cut, - = raised)", index: 3, type: "number" },
+      { label: "Plane (p4)", index: 4, type: "select", options: planeOptions },
+      { label: "Image file (p5)", index: 5, type: "text" },
+      { label: "Scale (p6, default 1)", index: 6, type: "number" },
+    ],
+    makeItem: () => [70, 50, 0, 0.6, "lid", "image.svg", 1],
+  },
+  {
+    arrayName: "displayMounts", title: "DisplayMounts",
+    fields: [
+      { label: "Position X (p0)", index: 0, type: "number" },
+      { label: "Position Y (p1)", index: 1, type: "number" },
+      { label: "Display width (p2)", index: 2, type: "number" },
+      { label: "Display height (p3)", index: 3, type: "number" },
+      { label: "Pin inset H (p4)", index: 4, type: "number" },
+      { label: "Pin inset V (p5)", index: 5, type: "number" },
+      { label: "Pin diameter (p6)", index: 6, type: "number" },
+      { label: "Post overhang (p7, 0 = centered)", index: 7, type: "number" },
+      { label: "Wall to PCB gap (p8)", index: 8, type: "number" },
+      { label: "PCB thickness (p9)", index: 9, type: "number" },
+      { label: "Window width (p10)", index: 10, type: "number" },
+      { label: "Window height (p11)", index: 11, type: "number" },
+      { label: "Window offset H (p12)", index: 12, type: "number" },
+      { label: "Window offset V (p13)", index: 13, type: "number" },
+      { label: "Bevel (p14)", index: 14, type: "number" },
+      { label: "Rotation deg (p15)", index: 15, type: "number" },
+      { label: "Snap diameter (p16, 0 = pin*2)", index: 16, type: "number" },
+      { label: "Wall thickness (p17, 0 = lidPlaneThickness)", index: 17, type: "number" },
+      { label: "Cap slack (p18)", index: 18, type: "number" },
+    ],
+    makeItem: () => [20, 20, 40, 30, 3, 3, 2, 0, 2, 1.6, 32, 22, 0, 0, 0, 0, 0, 0, 0],
   },
   {
     arrayName: "ridgeExtLeft", title: "RidgeExtension Left",

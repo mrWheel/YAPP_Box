@@ -1,4 +1,4 @@
-// fileVersion: [13] - 14-12-2026 - 08:19
+// fileVersion: [14] - 14-12-2026 - 14:14
 // Main entry point: sets up Three.js viewport, page navigation and forms.
 
 import * as THREE from "three";
@@ -127,6 +127,9 @@ const pages = [
   { id: "page-pcbstands", label: "PcbStands" },
   { id: "page-labels", label: "Labels" },
   { id: "page-ridgeextensions", label: "RidgeExtensions" },
+  { id: "page-snapjoins", label: "SnapJoins" },
+  { id: "page-images", label: "Images" },
+  { id: "page-displaymounts", label: "DisplayMounts" },
   { id: "page-control", label: "Control" },
 ];
 
@@ -205,6 +208,9 @@ const featurePages = {
   ridgeExtRight: "page-ridgeextensions",
   ridgeExtFront: "page-ridgeextensions",
   ridgeExtBack: "page-ridgeextensions",
+  snapJoins: "page-snapjoins",
+  imagesPlane: "page-images",
+  displayMounts: "page-displaymounts",
 };
 const featurePageTitles = {
   "page-boxmounts": "BoxMounts",
@@ -214,6 +220,9 @@ const featurePageTitles = {
   "page-pcbstands": "PcbStands",
   "page-labels": "Labels",
   "page-ridgeextensions": "RidgeExtensions",
+  "page-snapjoins": "SnapJoins",
+  "page-images": "Images",
+  "page-displaymounts": "DisplayMounts",
 };
 for (const [pageId, title] of Object.entries(featurePageTitles)) {
   document.getElementById(pageId).innerHTML = "<h2>" + title + "</h2>";

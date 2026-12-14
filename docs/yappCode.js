@@ -1,4 +1,4 @@
-// fileVersion: [6] - 14-12-2026 - 08:19
+// fileVersion: [7] - 14-12-2026 - 14:14
 // OpenSCAD code export for the interactive manual (issue #168).
 // Serializes the manual's state into the exact syntax YAPP_Template_v3.scad
 // expects, so users can copy the code and paste it into their own program.
@@ -103,6 +103,12 @@ export function exportForPage(pageId, cutoutArrayName) {
         exportArray("ridgeExtFront", state.ridgeExtFront, 3),
         exportArray("ridgeExtBack", state.ridgeExtBack, 3),
       ].join("\n\n");
+    case "page-snapjoins":
+      return exportArray("snapJoins", state.snapJoins, 3);
+    case "page-images":
+      return exportArray("imagesPlane", state.imagesPlane, 6);
+    case "page-displaymounts":
+      return exportArray("displayMounts", state.displayMounts, 15);
     default:
       return "";
   }

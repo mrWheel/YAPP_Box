@@ -1,9 +1,10 @@
-// fileVersion: [12] - 14-12-2026 - 22:47
+// fileVersion: [13] - 14-12-2026 - 23:30
 // OpenSCAD code export for the interactive manual (issue #168).
 // Serializes the manual's state into the exact syntax YAPP_Template_v3.scad
 // expects, so users can copy the code and paste it into their own program.
 
-import { state, yappConstants, boxMountFaces, boxMountFilletRadius } from "./yappState.js?v=23";
+import { state, yappConstants, boxMountFaces, boxMountFilletRadius, migratePcbStand,
+  pcbStandCorner, pcbStandPart, pcbStandType, pcbStandCoord, pcbStandFillet } from "./yappState.js?v=24";
 
 const C = yappConstants;
 
@@ -110,6 +111,49 @@ function formatCutoutItem(item) {
   // n(g): PCB name, only when it differs from the default "Main".
   if (item[18] && item[18] !== "Main") values.push(`[yappPCBName, ${formatValue(item[18])}]`);
   return "  [" + values.join(", ") + "]";
+}
+
+// Corner tokens for the pcbStands n(c) argument (issue #198). "none" and
+// "backLeft" place the stand at the prime origin, which the generator treats
+// as the default, so neither is exported.
+const pcbStandCornerTokens = {
+  allCorners: "yappAllCorners",
+  frontLeft: "yappFrontLeft",
+  frontRight: "yappFrontRight",
+  backRight: "yappBackRight",
+};
+
+// Export one pcbStands item: positional p(0)-p(8) plus the named arguments
+// n(a)-n(g) in the forms the generator scans for (bare sentinel tokens and
+// the [yappPCBName, name] pair). Trailing positional zeros are trimmed;
+// named arguments are never trimmed (issue #198). Legacy elements are
+// migrated first, so the export is always in the current layout.
+function formatPcbStandItem(item) {
+  migratePcbStand(item);
+  const values = [];
+  for (let i = 0; i < 7; i++) values.push(formatValue(item[i]));
+  values.push(formatValue(pcbStandFillet(item)));
+  values.push(formatValue(item[8] || 0));
+  while (values.length > 1 && values[values.length - 1] === "0") values.pop();
+  const part = pcbStandPart(item);
+  if (part !== "both") values.push(part === "lidOnly" ? "yappLidOnly" : "yappBaseOnly");
+  const type = pcbStandType(item);
+  if (type !== "pin") values.push(type === "hole" ? "yappHole" : "yappTopPin");
+  const corner = pcbStandCorner(item);
+  if (pcbStandCornerTokens[corner]) values.push(pcbStandCornerTokens[corner]);
+  const coord = pcbStandCoord(item);
+  if (coord === "yappCoordBox") values.push("yappCoordBox");
+  if (coord === "yappCoordBoxInside") values.push("yappCoordBoxInside");
+  if (item[13] === true) values.push("yappNoFillet");
+  if (item[14] && item[14] !== "Main") values.push(`[yappPCBName, ${formatValue(item[14])}]`);
+  if (item[15] === true) values.push("yappSelfThreading");
+  return "  [" + values.join(", ") + "]";
+}
+
+export function exportPcbStands(items) {
+  if (!items || items.length === 0) return "pcbStands = [];";
+  const lines = items.map(formatPcbStandItem);
+  return `pcbStands =\n[\n${lines.join(",\n")}\n];`;
 }
 
 // Face tokens for the boxMounts n(a) argument (issue #195).
@@ -283,7 +327,7 @@ export function exportForPage(pageId, cutoutArrayName) {
     case "page-connectors":
       return exportArray("connectors", state.connectors, 10);
     case "page-pcbstands":
-      return exportArray("pcbStands", state.pcbStands, 7);
+      return exportPcbStands(state.pcbStands);
     case "page-labels":
       return exportArray("labelsPlane", state.labelsPlane, 8);
     case "page-ridgeextensions":

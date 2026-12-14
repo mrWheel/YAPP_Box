@@ -1,4 +1,4 @@
-// fileVersion: [17] - 14-12-2026 - 22:47
+// fileVersion: [18] - 14-12-2026 - 23:30
 // Central state for the YAPP_Box interactive manual.
 // Mirrors the parameter names and defaults of YAPP_Template_v3.scad.
 
@@ -19,6 +19,7 @@ export const yappConstants = {
   yappBase:           -30305,
   yappCenter:         -30400,
   yappNoFillet:       -30600,
+  yappSelfThreading:  -30602,
   yappCoordPCB:       -30700,
   yappCoordBox:       -30701,
   yappCoordBoxInside: -30702,
@@ -111,8 +112,8 @@ export const boxStyles = [
 
 // Default box parameters live in yappStateDefaults.js so "Reset to defaults"
 // can rebuild a fresh copy; re-exported here for existing importers.
-export { defaultBoxParams } from "./yappStateDefaults.js?v=23";
-import { defaultBoxParams, defaultState } from "./yappStateDefaults.js?v=23";
+export { defaultBoxParams } from "./yappStateDefaults.js?v=24";
+import { defaultBoxParams, defaultState } from "./yappStateDefaults.js?v=24";
 
 // Derived shell dimensions, same formulas as YAPPgenerator_v3.scad.
 export function computeShell(p) {
@@ -139,12 +140,102 @@ export function resolveStandoffHeight(p, shell) {
     : p.standoffHeight;
 }
 
-// PCB anchor helpers, same as generator.
-export function getPCB(p, shell) {
+// pcbStands parameter resolution (issue #198). The generator reads the same
+// parameters in pcbHolders/pcbPushdowns/pcbStandoff
+// (YAPPgenerator_v3.scad:2020-2162, 3623-3868): p(2) is the height to the
+// bottom of the PCB (negative = from the inside of the lid to the top of the
+// PCB, the same resolution as standoffHeight(), issue #183), p(3) is the PCB
+// gap with -1 as the generator default sentinel, and p(8) the pin length
+// with 0 as "use the default formula". The manual stores 0 as "use the
+// standoff default" for diameters and slack, as documented in the layout
+// comment below.
+export function pcbStandHeight(item, p, shell) {
+  const raw = item[2];
+  if (typeof raw === "number" && raw < 0) {
+    return shell.shellInsideHeight - p.pcbThickness + raw;
+  }
+  if (typeof raw === "number" && raw > 0) return raw;
+  return resolveStandoffHeight(p, shell);
+}
+
+// PCB gap (p3): -1 or missing selects the generator default (pcbThickness
+// for yappCoordPCB, 0 for the box coordinate systems).
+export function pcbStandGap(item, p) {
+  const coord = pcbStandCoord(item);
+  const gap = item[3];
+  if (typeof gap === "number" && gap !== -1) return gap;
+  return coord === "yappCoordPCB" ? p.pcbThickness : 0;
+}
+
+// Named-argument readers with legacy tolerance (issue #198): old saves keep
+// the corner at index 7, new items store it at index 11.
+export function pcbStandCorner(item) {
+  if (typeof item[11] === "string") return item[11];
+  if (typeof item[7] === "string") return item[7];
+  return "none";
+}
+
+export function pcbStandPart(item) {
+  return item[9] === "lidOnly" || item[9] === "baseOnly" ? item[9] : "both";
+}
+
+export function pcbStandType(item) {
+  return item[10] === "hole" || item[10] === "topPin" ? item[10] : "pin";
+}
+
+export function pcbStandCoord(item) {
+  return typeof item[12] === "string" ? item[12] : "yappCoordPCB";
+}
+
+// Fillet radius (p7): only a plain number counts, a legacy corner string in
+// the slot means the generator default 0 (auto), same tolerance as
+// boxMountFilletRadius.
+export function pcbStandFillet(item) {
+  return typeof item[7] === "number" ? item[7] : 0;
+}
+
+// Migrate a legacy pcbStands element (issue #198): old saves carry the corner
+// as a string at index 7 and a placeholder gap of 0. Move the corner to its
+// named-argument slot, restore the generator default sentinel (-1) for the
+// gap and pad the element with defaults for the parameters added by #198.
+export function migratePcbStand(item) {
+  if (Array.isArray(item) && item.length <= 8 &&
+      (typeof item[7] === "string" || item.length === 7)) {
+    const corner = typeof item[7] === "string" ? item[7] : "none";
+    item[7] = 0;          // filletRadius (p7), 0 = auto
+    item[8] = 0;          // pinLength (p8), 0 = default formula
+    item[9] = "both";     // part (n(a))
+    item[10] = "pin";     // type (n(b))
+    item[11] = corner;    // corner (n(c))
+    item[12] = "yappCoordPCB"; // coordSystem (n(d))
+    item[13] = false;     // noFillet (n(e))
+    item[14] = "Main";    // pcbName (n(f))
+    item[15] = false;     // selfThreading (n(g))
+    if (item[3] === 0) item[3] = -1; // placeholder -> generator default
+  }
+  return item;
+}
+
+// Height of the PCB bottom above the inside of the base: the box standoff
+// height, raised by any pcbStand that supports the PCB from below (issue
+// #198). Lid-only pushdowns press from above and do not lift the PCB.
+export function pcbBottomHeight(p, shell, stands) {
+  let h = resolveStandoffHeight(p, shell);
+  for (const item of stands || []) {
+    if (pcbStandPart(item) === "lidOnly") continue;
+    h = Math.max(h, pcbStandHeight(item, p, shell));
+  }
+  return h;
+}
+
+// PCB anchor helpers, same as generator. The optional stands argument
+// (issue #198) lets pcbStands raise the PCB: the bottom of the PCB follows
+// the highest stand that supports it from below, as in the preview.
+export function getPCB(p, shell, stands = []) {
   return {
     x: p.wallThickness + p.paddingBack,
     y: p.wallThickness + p.paddingLeft,
-    z: resolveStandoffHeight(p, shell) + p.pcbThickness + p.basePlaneThickness,
+    z: pcbBottomHeight(p, shell, stands) + p.pcbThickness + p.basePlaneThickness,
   };
 }
 
@@ -194,10 +285,25 @@ export function getPCB(p, shell) {
 //                  = auto, corner = n(a), throughLid = n(f) yappThroughLid:
 //                  screw hole in lid, socket in base)
 //   pcbStands:    [posx, posy, height, gap, diameter, pinDiameter, holeSlack,
-//                  corner]
-//   corner: "none" (prime origin / yappBackLeft) | "allCorners" |
-//           "frontLeft" | "frontRight" | "backLeft" | "backRight"
-//           (issue #162, mirrors the generator's n(c) option set)
+//                  filletRadius, pinLength, part, type, corner, coordSystem,
+//                  noFillet, pcbName, selfThreading]
+//                  (height = p2, height to the bottom of the PCB, 0 =
+//                  standoffHeight and negative = from the inside of the lid
+//                  to the top of the PCB; gap = p3, -1 = generator default
+//                  (pcbThickness for yappCoordPCB, 0 otherwise);
+//                  diameter/pinDiameter/holeSlack 0 = standoffXxx default;
+//                  filletRadius 0 = auto; pinLength 0 = generator default
+//                  formula; part = n(a) "both" | "lidOnly" | "baseOnly";
+//                  type = n(b) "pin" | "hole" | "topPin"; corner = n(c)
+//                  "none" (prime origin / yappBackLeft) | "allCorners" |
+//                  "frontLeft" | "frontRight" | "backLeft" | "backRight"
+//                  (issue #162, mirrors the generator's n(c) option set);
+//                  coordSystem = n(d) "yappCoordPCB" | "yappCoordBox" |
+//                  "yappCoordBoxInside"; noFillet = n(e) yappNoFillet;
+//                  pcbName = n(f), "Main" in the single-PCB manual;
+//                  selfThreading = n(g) yappSelfThreading; issue #198.
+//                  Legacy elements (corner at index 7, gap placeholder 0)
+//                  are migrated on load.)
 //   labelsPlane:  [posx, posyOrZ, rotation, depth, plane, font, size, text]
 //   ridgeExt*:    [pos, width, height]
 //   cutouts*:     [posX, posY, width, length, radius, shape, depth, angle,
@@ -259,7 +365,10 @@ export function loadStateFromCookie() {
   if (!data || !data.box || !data.arrays) return false;
   Object.assign(state.box, data.box);
   for (const [key, value] of Object.entries(data.arrays)) {
-    if (key in state && Array.isArray(value)) state[key] = value;
+    if (key in state && Array.isArray(value)) {
+      // pcbStands elements saved before issue #198 use the old layout.
+      state[key] = key === "pcbStands" ? value.map(migratePcbStand) : value;
+    }
   }
   return true;
 }

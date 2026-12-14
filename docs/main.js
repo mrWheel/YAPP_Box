@@ -1,14 +1,14 @@
-// fileVersion: [16] - 14-12-2026 - 22:47
+// fileVersion: [17] - 14-12-2026 - 23:30
 // Main entry point: sets up Three.js viewport, page navigation and forms.
 
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 // Nested imports carry the same ?v= cache-busting version as index.html so
 // deployments always reach the browser (issue #157).
-import { state, subscribe, computeShell, resetToDefaults, loadStateFromCookie } from "./yappState.js?v=23";
-import { buildBoxPreview } from "./yappGeometry.js?v=23";
-import { buildBoxPage, buildCutoutEditor, buildControlPage, buildFeatureEditor, featureEditors } from "./yappForms.js?v=23";
-import { exportForPage } from "./yappCode.js?v=23";
+import { state, subscribe, computeShell, resetToDefaults, loadStateFromCookie } from "./yappState.js?v=24";
+import { buildBoxPreview } from "./yappGeometry.js?v=24";
+import { buildBoxPage, buildCutoutEditor, buildControlPage, buildFeatureEditor, featureEditors } from "./yappForms.js?v=24";
+import { exportForPage } from "./yappCode.js?v=24";
 
 // --- Three.js setup ---
 const container = document.getElementById("canvasContainer");
@@ -242,7 +242,8 @@ for (const editor of featureEditors) {
     editor.arrayName,
     editor.title,
     editor.fields,
-    editor.makeItem
+    editor.makeItem,
+    editor.migrate
   );
 }
 
@@ -257,7 +258,7 @@ function rebuildAllPages() {
     const heading = container.querySelector("h2");
     container.innerHTML = "";
     container.append(heading);
-    buildFeatureEditor(container, editor.arrayName, editor.title, editor.fields, editor.makeItem);
+    buildFeatureEditor(container, editor.arrayName, editor.title, editor.fields, editor.makeItem, editor.migrate);
   }
   buildControlPage(document.getElementById("page-control"));
 }

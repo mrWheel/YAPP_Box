@@ -1,4 +1,4 @@
-// fileVersion: [19] - 14-12-2026 - 22:47
+// fileVersion: [20] - 14-12-2026 - 23:30
 // Simplified 3D geometry builder for the YAPP_Box preview.
 // The box is built as an assembly of opaque slabs (floor, four walls, lid)
 // so faces and contours are clearly visible against the light background.
@@ -7,7 +7,8 @@
 import * as THREE from "three";
 import { Brush, Evaluator, SUBTRACTION, INTERSECTION, ADDITION } from "three-bvh-csg";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { computeShell, getPCB, resolveStandoffHeight, yappConstants, boxStyles, boxMountFaces } from "./yappState.js?v=23";
+import { computeShell, getPCB, resolveStandoffHeight, yappConstants, boxStyles, boxMountFaces,
+  pcbStandHeight, pcbStandGap, pcbStandPart, pcbStandType, pcbStandCorner, pcbStandCoord } from "./yappState.js?v=24";
 
 const C = yappConstants;
 
@@ -574,7 +575,7 @@ function faceFrame(face, item, p, shell, pcb) {
 // shape corner; width (item[2]) extends horizontally and length (item[3])
 // vertically on all four side faces. The shape geometry is corner-anchored
 // (see cutoutShape), so the marker's local origin is the entered position.
-function addCutoutToFace(group, face, item, p, shell, materials) {
+function addCutoutToFace(group, face, item, p, shell, materials, stands = []) {
   const isSphere = item[5] === C.yappSphere;
   const isRing = item[5] === C.yappRing;
 
@@ -596,7 +597,7 @@ function addCutoutToFace(group, face, item, p, shell, materials) {
 
   const mesh = new THREE.Mesh(geo, materials.cut);
 
-  const pcb = getPCB(p, shell);
+  const pcb = getPCB(p, shell, stands);
   // Per-face placement, derived from the generator's face rotations and
   // coordinate mapping (see faceFrame). "anchor" is where the corner-anchored
   // slab sits; "plane" is the wall surface point (used for the sphere centre);
@@ -769,13 +770,13 @@ function buildMaskSolid(maskName, hOffset, vOffset, rotation, cutW, cutH, z0, z1
 // World-space CSG brush for one cutout (issue #194): the piercing prism of
 // the cutout shape (or sphere), with ring connector bars subtracted and the
 // mask pattern intersected. Returns null when the cutout is disabled.
-function buildCutoutBrush(item, face, p, shell, materials, evaluator) {
+function buildCutoutBrush(item, face, p, shell, materials, evaluator, stands = []) {
   if (item[8] === false) return null;
   const faceDepth = face === "lid" ? p.lidPlaneThickness
                   : face === "base" ? p.basePlaneThickness
                   : p.wallThickness;
   const brushDepth = (item[6] || 0) === 0 ? faceDepth + 0.08 : Math.abs(item[6]) + 0.08;
-  const pcb = getPCB(p, shell);
+  const pcb = getPCB(p, shell, stands);
   const frame = faceFrame(face, item, p, shell, pcb);
   const fromInside = item[10] === C.yappFromInside;
   const useCenter = item[13] === C.yappCenter;
@@ -1332,8 +1333,8 @@ function addPushButtons(group, p, shell, buttons, evaluator) {
 // travel indicator cylinder on top. The position uses raw PCB coordinates
 // (the generator does not apply the n(a) coordinate system here) and the
 // body sits basePlaneThickness above the PCB bottom, as in the generator.
-function addSwitchBodies(group, p, shell, buttons) {
-  const pcb = getPCB(p, shell);
+function addSwitchBodies(group, p, shell, buttons, stands = []) {
+  const pcb = getPCB(p, shell, stands);
   const z0 = pcb.z - p.pcbThickness + p.basePlaneThickness;
   for (const b of buttons || []) {
     const swHeight = b[6] || 0;
@@ -1380,8 +1381,8 @@ function cornerPositions(p, posx, posy, corner) {
 // The n(f) = yappThroughLid option (issue #165) moves the screw hole from the
 // base to the lid and the socket from the lid to the base
 // (YAPPgenerator_v3.scad:4068-4070).
-function addConnectors(group, p, shell, connectors) {
-  const pcb = getPCB(p, shell);
+function addConnectors(group, p, shell, connectors, stands = []) {
+  const pcb = getPCB(p, shell, stands);
   for (const c of connectors || []) {
     const [posx, posy, standH, , , insertD, outD, , , , corner, throughLid] = c;
     const h = Math.max(standH + pcb.z, 0.5);
@@ -1399,25 +1400,144 @@ function addConnectors(group, p, shell, connectors) {
   }
 }
 
-// PCB stands: cylinders on the base plane holding the PCB up.
-function addPcbStands(group, p, shell, stands) {
-  const pcb = getPCB(p, shell);
+// Corner positions of a pcbStand in world XY (issue #198). Mirrors the
+// generator's pcbHolders/pcbPushdowns: the n(c) corner option mirrors the
+// position, the extent comes from the n(d) coordinate system (PCB size for
+// yappCoordPCB, shell size for yappCoordBox, inside size for
+// yappCoordBoxInside) and the matching origin offset is added.
+function pcbStandPositions(item, p, shell, pcb) {
+  const coord = pcbStandCoord(item);
+  const offX = coord === "yappCoordBox" ? 0 : coord === "yappCoordBoxInside" ? p.wallThickness : pcb.x;
+  const offY = coord === "yappCoordBox" ? 0 : coord === "yappCoordBoxInside" ? p.wallThickness : pcb.y;
+  const lenX = coord === "yappCoordBox" ? shell.shellLength
+             : coord === "yappCoordBoxInside" ? shell.shellInsideLength : p.pcbLength;
+  const lenY = coord === "yappCoordBox" ? shell.shellWidth
+             : coord === "yappCoordBoxInside" ? shell.shellInsideWidth : p.pcbWidth;
+  const x = item[0] || 0;
+  const y = item[1] || 0;
+  const pts = [[x, y]];
+  const corner = pcbStandCorner(item);
+  if (corner === "allCorners") pts.push([lenX - x, y], [lenX - x, lenY - y], [x, lenY - y]);
+  else if (corner === "frontLeft") pts.push([lenX - x, y]);
+  else if (corner === "frontRight") pts.push([lenX - x, lenY - y]);
+  else if (corner === "backRight") pts.push([x, lenY - y]);
+  return pts.map(([px, py]) => [offX + px, offY + py]);
+}
+
+// Pin diameter, hole slack and pin length of a pcbStand (issue #198). The
+// generator (pcbStandoff, YAPPgenerator_v3.scad:3640-3657) defaults the pin
+// length to pcbGap + stand height + pin diameter and reads diameters/slack
+// with getParamWithDefault; the manual stores 0 as "use the standoff
+// default". yappSelfThreading (n(g)) makes the hole a self threading hole:
+// the bore then uses the pin diameter instead of pin diameter + slack.
+function pcbStandPinInfo(s, p, h, gap) {
+  const pinD = Math.max(s[5] || p.standoffPinDiameter, 0.5);
+  const slack = s[6] || p.standoffHoleSlack;
+  const pinLength = (typeof s[8] === "number" && s[8] !== 0) ? h + s[8] : gap + h + pinD;
+  return { pinD, slack, pinLength };
+}
+
+// Bore of a hole stand (issue #198): the generator's standHole
+// (YAPPgenerator_v3.scad:3726-3787) subtracts a cylinder of pin diameter +
+// hole slack (pin diameter for yappSelfThreading) from the tube.
+function standBoreGeometry(s, length, pinD, slack) {
+  const boreR = (s[15] === true ? pinD : pinD + slack) / 2;
+  const geo = new THREE.CylinderGeometry(boreR, boreR, length + 0.04, 16);
+  geo.rotateX(Math.PI / 2);
+  return geo;
+}
+
+// PCB stands: the base-side stands (issue #198). Generator (pcbHolders,
+// YAPPgenerator_v3.scad:2020-2085) draws a stand for every element unless
+// yappLidOnly selects the lid; the tube spans the stand height and yappPin
+// adds the pin on the base (standPin, :3702-3724: cylinder with the half
+// sphere tip at its upper end), while yappHole/yappTopPin leave a hole
+// (CSG bore). A stand that resolves to zero height or less is not drawn
+// (cylinder h <= 0). Simplification: the fillet (p7) is not drawn.
+function addPcbStands(group, p, shell, stands, evaluator) {
+  const pcb = getPCB(p, shell, stands);
+  const tubeMat = new THREE.MeshStandardMaterial({ color: 0x666666 });
+  const pinMat = new THREE.MeshStandardMaterial({ color: 0xd78b3a });
   for (const s of stands || []) {
-    const [posx, posy, height, , diameter, , , corner] = s;
-    // Generator (pcbHolders, YAPPgenerator_v3.scad:2031): p(2) defaults to
-    // standoffHeight, and a negative height measures from the inside of the
-    // lid down to the top of the PCB (doc :523-524, issue #183). A stand
-    // that resolves to zero height or less is not drawn (cylinder h <= 0).
-    const raw = height || p.standoffHeight;
-    const h = raw < 0 ? shell.shellInsideHeight - p.pcbThickness + raw : raw;
+    if (pcbStandPart(s) === "lidOnly") continue;
+    const h = pcbStandHeight(s, p, shell);
     if (h <= 0) continue;
-    const r = Math.max(diameter || p.standoffDiameter, 1) / 2;
-    for (const [x, y] of cornerPositions(p, posx, posy, corner)) {
-      const geo = new THREE.CylinderGeometry(r, r, h, 16);
-      const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x666666 }));
-      mesh.position.set(pcb.x + x, pcb.y + y, p.basePlaneThickness + h / 2);
-      mesh.rotation.x = Math.PI / 2;
-      group.add(mesh);
+    const gap = pcbStandGap(s, p);
+    const { pinD, slack, pinLength } = pcbStandPinInfo(s, p, h, gap);
+    const noFillet = s[13] === true;
+    const r = Math.max(s[4] || p.standoffDiameter, 1) / 2;
+    for (const [x, y] of pcbStandPositions(s, p, shell, pcb)) {
+      const zMid = p.basePlaneThickness + h / 2;
+      if (pcbStandType(s) !== "pin") {
+        // Hole type: subtract the bore from the tube. The CSG result is
+        // baked into world coordinates, so the mesh stays at the origin.
+        const tubeGeo = new THREE.CylinderGeometry(r, r, h, 16);
+        tubeGeo.rotateX(Math.PI / 2);
+        tubeGeo.translate(x, y, zMid);
+        const boreGeo = standBoreGeometry(s, h, pinD, slack);
+        boreGeo.translate(x, y, zMid);
+        const tube = new Brush(tubeGeo, tubeMat);
+        const bore = new Brush(boreGeo, tubeMat);
+        tube.updateMatrixWorld();
+        bore.updateMatrixWorld();
+        group.add(new THREE.Mesh(evaluator.evaluate(tube, bore, SUBTRACTION).geometry, tubeMat));
+      } else {
+        // Solid tube plus the pin (yappPin): points up, tip above the PCB.
+        const tubeGeo = new THREE.CylinderGeometry(r, r, h, 16);
+        tubeGeo.rotateX(Math.PI / 2);
+        const mesh = new THREE.Mesh(tubeGeo, tubeMat);
+        mesh.position.set(x, y, zMid);
+        group.add(mesh);
+        const pinGeo = new THREE.CylinderGeometry(pinD / 2, pinD / 2, pinLength, 16);
+        const pin = new THREE.Mesh(pinGeo, pinMat);
+        pin.position.set(x, y, p.basePlaneThickness + pinLength / 2);
+        pin.rotation.x = Math.PI / 2;
+        group.add(pin);
+        if (!noFillet) {
+          const tip = new THREE.Mesh(new THREE.SphereGeometry(pinD / 2, 16, 12), pinMat);
+          tip.position.set(x, y, p.basePlaneThickness + pinLength);
+          group.add(tip);
+        }
+      }
+    }
+  }
+}
+
+// Lid pushdowns (issue #198): the stands that press the PCB from above.
+// Generator (pcbPushdowns, YAPPgenerator_v3.scad:2091-2162): the tube spans
+// from the inside of the lid down by shellInsideHeight - (stand height +
+// PCB gap), so its lower end meets the top of the PCB; yappBaseOnly skips
+// the lid. yappPin/yappHole leave a hole in the lid (CSG bore), yappTopPin
+// keeps the tube solid (the generator's lid pin is embedded in the tube).
+// Simplification: the fillet (p7) is not drawn.
+function addPcbPushdowns(group, p, shell, stands, evaluator) {
+  const pcb = getPCB(p, shell, stands);
+  const tubeMat = new THREE.MeshStandardMaterial({ color: 0x999999 });
+  const lidBottom = shell.shellHeight - p.lidPlaneThickness;
+  for (const s of stands || []) {
+    if (pcbStandPart(s) === "baseOnly") continue;
+    const h = pcbStandHeight(s, p, shell);
+    const gap = pcbStandGap(s, p);
+    const L = shell.shellInsideHeight - (h + gap);
+    if (L <= 0) continue;
+    const { pinD, slack } = pcbStandPinInfo(s, p, h, gap);
+    const r = Math.max(s[4] || p.standoffDiameter, 1) / 2;
+    for (const [x, y] of pcbStandPositions(s, p, shell, pcb)) {
+      const zMid = lidBottom - L / 2;
+      let tubeGeo = new THREE.CylinderGeometry(r, r, L, 16);
+      tubeGeo.rotateX(Math.PI / 2);
+      tubeGeo.translate(x, y, zMid);
+      if (pcbStandType(s) !== "topPin") {
+        // Hole type: subtract the bore from the tube.
+        const boreGeo = standBoreGeometry(s, L, pinD, slack);
+        boreGeo.translate(x, y, zMid);
+        const tube = new Brush(tubeGeo, tubeMat);
+        const bore = new Brush(boreGeo, tubeMat);
+        tube.updateMatrixWorld();
+        bore.updateMatrixWorld();
+        tubeGeo = evaluator.evaluate(tube, bore, SUBTRACTION).geometry;
+      }
+      group.add(new THREE.Mesh(tubeGeo, tubeMat));
     }
   }
 }
@@ -1740,22 +1860,25 @@ export function buildBoxPreview(state, options = {}) {
   // both parts; cutoutsBase/cutoutsLid are part-specific (generator
   // makeCutouts, YAPPgenerator_v3.scad:2214-2232).
   const evaluator = new Evaluator();
+  // pcbStands can raise the PCB (issue #198); every helper that anchors at
+  // the PCB resolves the same stand list.
+  const stands = state.pcbStands || [];
   const sideBrushes = [];
   for (const face of ["front", "back", "left", "right"]) {
     for (const item of state["cutouts" + face.charAt(0).toUpperCase() + face.slice(1)] || []) {
-      const brush = buildCutoutBrush(item, face, p, shell, materials, evaluator);
+      const brush = buildCutoutBrush(item, face, p, shell, materials, evaluator, stands);
       if (brush) sideBrushes.push(brush);
     }
   }
   const baseBrushes = sideBrushes.concat((state.cutoutsBase || [])
-    .map(item => buildCutoutBrush(item, "base", p, shell, materials, evaluator))
+    .map(item => buildCutoutBrush(item, "base", p, shell, materials, evaluator, stands))
     .filter(Boolean));
   // Light-tube holes (issue #196) and push-button holes (issue #197) pierce
   // the lid plane; they are lid-only, like the generator's lightTubeCutout
   // and buttonCutout.
   const lidBrushes = sideBrushes
     .concat((state.cutoutsLid || [])
-      .map(item => buildCutoutBrush(item, "lid", p, shell, materials, evaluator))
+      .map(item => buildCutoutBrush(item, "lid", p, shell, materials, evaluator, stands))
       .filter(Boolean))
     .concat((state.lightTubes || [])
       .map(item => buildLightTubeBrush(item, p, shell, materials))
@@ -1769,11 +1892,11 @@ export function buildBoxPreview(state, options = {}) {
     for (const face of ["front", "back", "left", "right", "base"]) {
       for (const item of state["cutouts" + face.charAt(0).toUpperCase() + face.slice(1)] || []) {
         if (item[8] === false) continue; // disabled cutout: hide in preview
-        addCutoutToFace(baseGroup, face, item, p, shell, materials);
+        addCutoutToFace(baseGroup, face, item, p, shell, materials, stands);
       }
     }
-    addPcbStands(baseGroup, p, shell, state.pcbStands);
-    addConnectors(baseGroup, p, shell, state.connectors);
+    addPcbStands(baseGroup, p, shell, stands, evaluator);
+    addConnectors(baseGroup, p, shell, state.connectors, stands);
     addBoxMounts(baseGroup, p, shell, state.boxMounts, "base");
     addSnapJoins(baseGroup, p, shell, state.snapJoins);
     addImagesPlane(baseGroup, p, shell, (state.imagesPlane || []).filter(i => i[4] !== "lid"));
@@ -1791,8 +1914,9 @@ export function buildBoxPreview(state, options = {}) {
     const lidGroup = buildLid(p, shell, materials, lidBrushes, evaluator);
     for (const item of state.cutoutsLid || []) {
       if (item[8] === false) continue; // disabled cutout: hide in preview
-      addCutoutToFace(lidGroup, "lid", item, p, shell, materials);
+      addCutoutToFace(lidGroup, "lid", item, p, shell, materials, stands);
     }
+    addPcbPushdowns(lidGroup, p, shell, stands, evaluator);
     addLightTubes(lidGroup, p, shell, state.lightTubes);
     addPushButtons(lidGroup, p, shell, state.pushButtons, evaluator);
     addDisplayMounts(lidGroup, p, shell, state.displayMounts);
@@ -1820,12 +1944,15 @@ export function buildBoxPreview(state, options = {}) {
     const pcbMat = new THREE.MeshStandardMaterial({ color: 0x1f7a33, wireframe: options.wireframe || false });
     const pcbGeo = new THREE.BoxGeometry(p.pcbLength, p.pcbWidth, p.pcbThickness);
     const pcbMesh = new THREE.Mesh(pcbGeo, pcbMat);
-    const pcb = getPCB(p, shell);
+    // The PCB rests on the stands (issue #198): getPCB resolves the height
+    // from the pcbStands, so the board sits on the base stands and under
+    // the lid pushdowns.
+    const pcb = getPCB(p, shell, stands);
     pcbMesh.position.set(pcb.x + p.pcbLength / 2, pcb.y + p.pcbWidth / 2, pcb.z - p.pcbThickness / 2);
     group.add(pcbMesh);
     // Switch body references sit on the PCB (issue #197), like the
     // generator's showSwitches/drawSwitchOnPCB preview.
-    addSwitchBodies(group, p, shell, state.pushButtons);
+    addSwitchBodies(group, p, shell, state.pushButtons, stands);
   }
 
   // Axis rulers at the origin corner, independent of the part checkboxes.

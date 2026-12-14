@@ -1,4 +1,4 @@
-// fileVersion: [14] - 14-12-2026 - 14:14
+// fileVersion: [15] - 14-12-2026 - 14:26
 // Simplified 3D geometry builder for the YAPP_Box preview.
 // The box is built as an assembly of opaque slabs (floor, four walls, lid)
 // so faces and contours are clearly visible against the light background.
@@ -95,6 +95,47 @@ function slabGeometry(w, h, depth, vertStyle, r, tbStyle) {
   }
   const geo = new THREE.ExtrudeGeometry(outlinePath(new THREE.Shape(), ow, oh, vertStyle, orr), opts);
   if (bt > 0.05) geo.translate(0, 0, bt); // slab spans z = 0 .. depth
+  return geo;
+}
+
+// Split the cap group of an ExtrudeGeometry into separate groups for the
+// bottom (z = 0) and top (z = depth) caps so each cap can carry its own
+// material (issue #193): the exterior bottom cap of the base floor and the
+// interior bottom cap of the lid slab must not share the caps group with the
+// opposite-facing cap. The side group is kept as the last group.
+// ExtrudeGeometry is non-indexed, so the attribute buffers are rewritten in
+// place in the new triangle order; the geometry type is preserved.
+// Resulting groups: [0] = bottom cap, [1] = top cap, [2] = sides.
+function splitSlabCaps(geo, depth) {
+  const pos = geo.attributes.position;
+  const bottom = [];
+  const top = [];
+  const sides = [];
+  for (const g of geo.groups) {
+    const isCap = g.materialIndex === 0;
+    for (let i = g.start; i < g.start + g.count; i += 3) {
+      const zAvg = (pos.getZ(i) + pos.getZ(i + 1) + pos.getZ(i + 2)) / 3;
+      const bucket = !isCap ? sides : (zAvg <= depth / 2 ? bottom : top);
+      bucket.push(i, i + 1, i + 2);
+    }
+  }
+  const order = bottom.concat(top, sides);
+  // Rewrite every attribute (position, normal, uv, ...) in the new order.
+  for (const name of Object.keys(geo.attributes)) {
+    const attr = geo.attributes[name];
+    const itemSize = attr.itemSize;
+    const src = attr.array;
+    const dst = new src.constructor(src.length);
+    for (let k = 0; k < order.length; k++) {
+      for (let j = 0; j < itemSize; j++) dst[k * itemSize + j] = src[order[k] * itemSize + j];
+    }
+    attr.array = dst;
+    attr.needsUpdate = true;
+  }
+  geo.clearGroups();
+  geo.addGroup(0, bottom.length, 0);
+  geo.addGroup(bottom.length, top.length, 1);
+  geo.addGroup(bottom.length + top.length, sides.length, 2);
   return geo;
 }
 
@@ -281,9 +322,10 @@ function buildBase(p, shell, materials) {
   const [tbStyle, vertStyle] = boxStyles[p.boxType] || boxStyles[0];
   const { outer: R, mid: Rmid, inner: Rin } = shellContours(p, vertStyle);
 
-  // Floor: the inside face (top cap) gets the inner colour.
-  const floorGeo = slabGeometry(shell.shellLength, shell.shellWidth, p.basePlaneThickness, vertStyle, R, tbStyle);
-  const floor = new THREE.Mesh(floorGeo, [materials.wallInner, materials.wallOuter]);
+  // Floor: the bottom cap is an exterior face (outer colour) and the top cap
+  // the inside face (inner colour); the sides are exterior (issue #193).
+  const floorGeo = splitSlabCaps(slabGeometry(shell.shellLength, shell.shellWidth, p.basePlaneThickness, vertStyle, R, tbStyle), p.basePlaneThickness);
+  const floor = new THREE.Mesh(floorGeo, [materials.wallOuter, materials.wallInner, materials.wallOuter]);
   floor.position.set(shell.shellLength / 2, shell.shellWidth / 2, 0);
   group.add(floor);
 
@@ -334,9 +376,11 @@ function buildLid(p, shell, materials) {
   const [tbStyle, vertStyle] = boxStyles[p.boxType] || boxStyles[0];
   const { outer: R, mid: Rmid, inner: Rin } = shellContours(p, vertStyle);
 
-  // Top slab: outside-up; caps and sides in the lid colour.
-  const lidGeo = slabGeometry(shell.shellLength, shell.shellWidth, p.lidPlaneThickness, vertStyle, R, tbStyle);
-  const lid = new THREE.Mesh(lidGeo, [materials.lidOuter, materials.lidOuter]);
+  // Top slab: the top cap and sides are exterior (lid outer colour); the
+  // bottom cap faces the inside of the box and gets the inner colour
+  // (issue #193).
+  const lidGeo = splitSlabCaps(slabGeometry(shell.shellLength, shell.shellWidth, p.lidPlaneThickness, vertStyle, R, tbStyle), p.lidPlaneThickness);
+  const lid = new THREE.Mesh(lidGeo, [materials.lidInner, materials.lidOuter, materials.lidOuter]);
   lid.position.set(shell.shellLength / 2, shell.shellWidth / 2, shell.shellHeight - p.lidPlaneThickness);
   group.add(lid);
 

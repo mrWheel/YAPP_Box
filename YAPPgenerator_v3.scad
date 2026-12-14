@@ -5555,10 +5555,10 @@ module displayMount(
           color("blue")
           {
             //--pins
-              translate([pinInsetH,displayHeight-pinInsetV,walltoPCBGap+lidPlaneThickness])
+              translate([pinInsetH,displayHeight-pinInsetV,walltoPCBGap+wallThickness])
                 cylinder (d=pinDiameter, h=pcbThickness*2);
 
-              translate([displayWidth-pinInsetH,pinInsetV,walltoPCBGap+lidPlaneThickness])
+              translate([displayWidth-pinInsetH,pinInsetV,walltoPCBGap+wallThickness])
                 cylinder (d=pinDiameter, h=pcbThickness*2);
 
                 }// color

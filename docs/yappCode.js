@@ -3,7 +3,7 @@
 // Serializes the manual's state into the exact syntax YAPP_Template_v3.scad
 // expects, so users can copy the code and paste it into their own program.
 
-import { state, yappConstants, boxMountFaces, boxMountFilletRadius } from "./yappState.js?v=20";
+import { state, yappConstants, boxMountFaces, boxMountFilletRadius } from "./yappState.js?v=21";
 
 const C = yappConstants;
 

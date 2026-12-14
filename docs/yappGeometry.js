@@ -7,7 +7,7 @@
 import * as THREE from "three";
 import { Brush, Evaluator, SUBTRACTION, INTERSECTION } from "three-bvh-csg";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { computeShell, getPCB, yappConstants, boxStyles, boxMountFaces } from "./yappState.js?v=20";
+import { computeShell, getPCB, yappConstants, boxStyles, boxMountFaces } from "./yappState.js?v=21";
 
 const C = yappConstants;
 
@@ -874,9 +874,9 @@ function applyCutouts(group, brushes, evaluator) {
       target.quaternion.copy(mesh.quaternion);
       target.updateMatrixWorld();
       const result = evaluator.evaluate(target, brush, SUBTRACTION);
-      // The result geometry is in the target's local frame.
-      result.position.copy(mesh.position);
-      result.quaternion.copy(mesh.quaternion);
+      // three-bvh-csg 0.0.16 bakes the result geometry into world
+      // coordinates (issue #207), and the group is at the identity during
+      // the build, so the result needs no extra transform.
       mesh.geometry.dispose();
       mesh.parent.remove(mesh);
       group.add(result);

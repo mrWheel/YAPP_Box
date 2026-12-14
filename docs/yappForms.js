@@ -1,7 +1,7 @@
-// fileVersion: [18] - 14-12-2026 - 22:47
+// fileVersion: [19] - 14-12-2026 - 23:30
 // Form builders for the interactive manual pages.
 
-import { state, updateBoxParam, defaultBoxParams, shapeNames, faceNames, yappConstants, notify, boxMountFaces } from "./yappState.js?v=23";
+import { state, updateBoxParam, defaultBoxParams, shapeNames, faceNames, yappConstants, notify, boxMountFaces, migratePcbStand } from "./yappState.js?v=24";
 
 const C = yappConstants;
 
@@ -341,7 +341,9 @@ function notifyState() {
 // array, issue #195) or "positionVector" (two number inputs for a p(0) value
 // that is either a scalar or a [pos, offset] vector, issue #195).
 // makeItem: function returning a default element for the array.
-export function buildFeatureEditor(container, arrayName, title, fields, makeItem) {
+// migrate: optional function normalising a legacy element to the current
+// layout before it is rendered (issue #198).
+export function buildFeatureEditor(container, arrayName, title, fields, makeItem, migrate) {
   const div = document.createElement("div");
   div.className = "array-editor";
   const h3 = document.createElement("h3");
@@ -349,6 +351,7 @@ export function buildFeatureEditor(container, arrayName, title, fields, makeItem
   div.append(h3);
 
   function renderItem(item, index) {
+    if (migrate) migrate(item);
     const itemDiv = document.createElement("div");
     itemDiv.className = "array-item";
 
@@ -585,14 +588,43 @@ export const featureEditors = [
   },
   {
     arrayName: "pcbStands", title: "PcbStands",
+    // Element layout follows the generator's positional parameters p(0)-p(8);
+    // the named arguments n(a)-n(g) are stored as extra fields after them
+    // (issue #198). Legacy elements (corner at index 7, gap placeholder 0)
+    // are migrated to this layout on load and before rendering.
     fields: [
-      { label: "Position X", index: 0, type: "number" },
-      { label: "Position Y", index: 1, type: "number" },
-      { label: "Height (p2)", index: 2, type: "number" },
-      { label: "Diameter (p4)", index: 4, type: "number" },
-      { label: "Corner (n(a))", index: 7, type: "select", options: cornerOptions },
+      { label: "Position X (p0)", index: 0, type: "number" },
+      { label: "Position Y (p1)", index: 1, type: "number" },
+      { label: "Height to bottom of PCB (p2, 0 = standoffHeight, negative = from lid inside to top of PCB)", index: 2, type: "number" },
+      { label: "PCB gap (p3, -1 = default)", index: 3, type: "number" },
+      { label: "Stand diameter (p4, 0 = standoffDiameter)", index: 4, type: "number" },
+      { label: "Pin diameter (p5, 0 = standoffPinDiameter)", index: 5, type: "number" },
+      { label: "Hole slack (p6, 0 = standoffHoleSlack)", index: 6, type: "number" },
+      { label: "Fillet radius (p7, 0 = auto)", index: 7, type: "number" },
+      { label: "Pin length (p8, 0 = default)", index: 8, type: "number" },
+      { label: "Part (n(a))", index: 9, type: "select", options: [
+        { value: "both", label: "yappBoth (default)" },
+        { value: "lidOnly", label: "yappLidOnly" },
+        { value: "baseOnly", label: "yappBaseOnly" },
+      ] },
+      { label: "Type (n(b))", index: 10, type: "select", options: [
+        { value: "pin", label: "yappPin (pin on base, hole on lid)" },
+        { value: "hole", label: "yappHole (hole on both)" },
+        { value: "topPin", label: "yappTopPin (hole on base, pin on lid)" },
+      ] },
+      { label: "Corner (n(c))", index: 11, type: "select", options: cornerOptions },
+      { label: "Coordinate system (n(d))", index: 12, type: "select", options: [
+        { value: "yappCoordPCB", label: "yappCoordPCB (default)" },
+        { value: "yappCoordBox", label: "yappCoordBox" },
+        { value: "yappCoordBoxInside", label: "yappCoordBoxInside" },
+      ] },
+      { label: "No fillet (n(e), yappNoFillet)", index: 13, type: "boolean" },
+      { label: "PCB name (n(f))", index: 14, type: "text" },
+      { label: "Self threading (n(g), yappSelfThreading)", index: 15, type: "boolean" },
     ],
-    makeItem: () => [10, 10, 1, 0, 7, 2.4, 0.4, "none"],
+    makeItem: () => [10, 10, 0, -1, 0, 0, 0, 0, 0, "both", "pin", "none",
+      "yappCoordPCB", false, "Main", false],
+    migrate: migratePcbStand,
   },
   {
     arrayName: "labelsPlane", title: "Labels",

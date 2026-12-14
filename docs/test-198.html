@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Test #198</title>
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
+  "three-bvh-csg": "https://cdn.jsdelivr.net/npm/three-bvh-csg@0.0.16/src/index.js",
+  "three-mesh-bvh": "https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.7.3/src/index.js" } }
+</script>
+</head>
+<body>
+<pre id="out">RUNNING</pre>
+<script>
+window.addEventListener("error", e => {
+  document.getElementById("out").textContent = "ERROR: " + e.message + "\n" + (e.error && e.error.stack || "");
+});
+</script>
+<script type="module">
+import * as THREE from "three";
+import { defaultState } from "./yappStateDefaults.js?v=24";
+import { state, computeShell, getPCB, yappConstants as C } from "./yappState.js?v=24";
+import { buildBoxPreview } from "./yappGeometry.js?v=24";
+import { buildFeatureEditor, featureEditors } from "./yappForms.js?v=24";
+import { exportForPage } from "./yappCode.js?v=24";
+
+const lines = [];
+let fails = 0;
+function check(name, cond, detail) {
+  lines.push(`${cond ? "PASS" : "FAIL"} ${name}${detail ? " :: " + detail : ""}`);
+  if (!cond) fails++;
+}
+function near(a, b, eps = 0.35) { return Math.abs(a - b) <= eps; }
+
+const dummyCam = new THREE.PerspectiveCamera();
+function makeRay(o, d) { const r = new THREE.Raycaster(o, d); r.camera = dummyCam; return r; }
+function visibleHits(group, ray) {
+  return ray.intersectObject(group, true).filter(h => h.object.visible);
+}
+function meshesWithColor(group, hex) {
+  const found = [];
+  group.traverse(o => {
+    if (o.isMesh && o.visible && o.material && o.material.color && o.material.color.getHex() === hex) found.push(o);
+  });
+  return found;
+}
+
+const s = defaultState();
+const shell = computeShell(s.box);
+const pcb = getPCB(s.box, shell);
+const lidBottom = shell.shellHeight - s.box.lidPlaneThickness;
+
+// --- 1. editor: Add pcbStand produces the 16-element default aligned with
+//        the generator's positional parameters p(0)-p(8) (issue #198) ---
+{
+  const editor = featureEditors.find(e => e.arrayName === "pcbStands");
+  state.pcbStands = [];
+  const container = document.createElement("div");
+  buildFeatureEditor(container, editor.arrayName, editor.title, editor.fields, editor.makeItem, editor.migrate);
+  container.querySelector(".btn-add").click();
+  const item = state.pcbStands[0];
+  check("editor: 16-element default", Array.isArray(item) && item.length === 16, String(item && item.length));
+  check("editor: gap default sentinel (p3)", item[3] === -1, String(item[3]));
+  check("editor: part default (n(a))", item[9] === "both", String(item[9]));
+  check("editor: type default (n(b))", item[10] === "pin", String(item[10]));
+  check("editor: corner default (n(c))", item[11] === "none", String(item[11]));
+  check("editor: coord default (n(d))", item[12] === "yappCoordPCB", String(item[12]));
+  check("editor: pcb name default (n(f))", item[14] === "Main", String(item[14]));
+}
+
+// --- 2. editor: legacy element (corner at index 7) is migrated on render ---
+{
+  const editor = featureEditors.find(e => e.arrayName === "pcbStands");
+  state.pcbStands = [[10, 10, 1, 0, 7, 2.4, 0.4, "allCorners"]];
+  const container = document.createElement("div");
+  buildFeatureEditor(container, editor.arrayName, editor.title, editor.fields, editor.makeItem, editor.migrate);
+  const item = state.pcbStands[0];
+  check("editor: legacy migrated to 16 elements", item.length === 16, String(item.length));
+  check("editor: legacy corner moved to n(c)", item[11] === "allCorners", String(item[11]));
+  check("editor: legacy gap placeholder -> -1", item[3] === -1, String(item[3]));
+  check("editor: legacy fillet slot is numeric", item[7] === 0, String(item[7]));
+}
+
+// --- 3. export: all positional and named args in generator form ---
+{
+  state.pcbStands = [[10, 10, 8, -1, 0, 0, 0, 0, 0, "lidOnly", "topPin", "allCorners",
+    "yappCoordBox", true, "Aux", true]];
+  const code = exportForPage("page-pcbstands");
+  check("export: full item", code.includes(
+    "[10, 10, 8, -1, yappLidOnly, yappTopPin, yappAllCorners, yappCoordBox, yappNoFillet, [yappPCBName, \"Aux\"], yappSelfThreading]"),
+    code.replace(/\n/g, " "));
+}
+
+// --- 4. export: legacy item migrates and trims trailing zeros ---
+{
+  state.pcbStands = [[10, 10, 1, 0, 7, 2.4, 0.4, "none"]];
+  const code = exportForPage("page-pcbstands");
+  check("export: legacy item", code.includes("[10, 10, 1, -1, 7, 2.4, 0.4]"),
+    code.replace(/\n/g, " "));
+}
+
+// --- 5. preview: PCB rests on the stand (p2 raises the board) ---
+{
+  const st = defaultState();
+  st.box.showSideBySide = false;
+  st.pcbStands = [[10, 10, 8]];
+  const g = buildBoxPreview(st, { showBase: true, showLid: true, showPcb: true });
+  const boards = meshesWithColor(g, 0x1f7a33);
+  check("preview: pcb mesh", boards.length === 1, String(boards.length));
+  if (boards.length === 1) {
+    const bb = new THREE.Box3().setFromObject(boards[0]);
+    // Stand p2 = 8: PCB bottom 8 above the base plane, top 8 + pcbThickness.
+    check("preview: pcb bottom on stand", near(bb.min.z, st.box.basePlaneThickness + 8, 0.1), bb.min.z.toFixed(2));
+    check("preview: pcb top", near(bb.max.z, st.box.basePlaneThickness + 8 + st.box.pcbThickness, 0.1), bb.max.z.toFixed(2));
+  }
+  // The lid pushdown reaches the PCB top: tube bottom = lidBottom - L with
+  // L = shellInsideHeight - (8 + pcbThickness).
+  const tubes = meshesWithColor(g, 0x999999);
+  check("preview: pushdown mesh", tubes.length === 1, String(tubes.length));
+  if (tubes.length === 1) {
+    const bb = new THREE.Box3().setFromObject(tubes[0]);
+    check("preview: pushdown top at lid inside", near(bb.max.z, lidBottom, 0.1), bb.max.z.toFixed(2));
+    check("preview: pushdown bottom on pcb top",
+      near(bb.min.z, st.box.basePlaneThickness + 8 + st.box.pcbThickness, 0.1), bb.min.z.toFixed(2));
+  }
+}
+
+// --- 6. preview: default stand keeps the PCB at the standoff height ---
+{
+  const st = defaultState();
+  st.box.showSideBySide = false;
+  st.pcbStands = [[10, 10]];
+  const g = buildBoxPreview(st, { showBase: true, showLid: true, showPcb: true });
+  const boards = meshesWithColor(g, 0x1f7a33);
+  check("preview: pcb at standoff height", boards.length === 1 &&
+    near(new THREE.Box3().setFromObject(boards[0]).min.z, pcb.z - st.box.pcbThickness, 0.1),
+    boards.length ? new THREE.Box3().setFromObject(boards[0]).min.z.toFixed(2) : "none");
+  const tubes = meshesWithColor(g, 0x999999);
+  check("preview: pushdown length from gap", tubes.length === 1 &&
+    near(new THREE.Box3().setFromObject(tubes[0]).min.z,
+      lidBottom - (shell.shellInsideHeight - (st.box.standoffHeight + st.box.pcbThickness)), 0.1),
+    tubes.length ? new THREE.Box3().setFromObject(tubes[0]).min.z.toFixed(2) : "none");
+}
+
+// --- 7. preview: yappLidOnly / yappBaseOnly select the part ---
+{
+  const st = defaultState();
+  st.box.showSideBySide = false;
+  st.pcbStands = [[10, 10, 0, -1, 0, 0, 0, 0, 0, "lidOnly"]];
+  const g = buildBoxPreview(st, { showBase: true, showLid: true, showPcb: false });
+  check("preview: lidOnly hides base stand", meshesWithColor(g, 0x666666).length === 0,
+    String(meshesWithColor(g, 0x666666).length));
+  check("preview: lidOnly keeps pushdown", meshesWithColor(g, 0x999999).length === 1);
+
+  const st2 = defaultState();
+  st2.box.showSideBySide = false;
+  st2.pcbStands = [[10, 10, 0, -1, 0, 0, 0, 0, 0, "baseOnly"]];
+  const g2 = buildBoxPreview(st2, { showBase: true, showLid: true, showPcb: false });
+  check("preview: baseOnly keeps base stand", meshesWithColor(g2, 0x666666).length === 1);
+  check("preview: baseOnly hides pushdown", meshesWithColor(g2, 0x999999).length === 0,
+    String(meshesWithColor(g2, 0x999999).length));
+}
+
+// --- 8. preview: yappPin puts the pin on the base and a hole in the lid ---
+{
+  const st = defaultState();
+  st.box.showSideBySide = false;
+  st.pcbStands = [[10, 10]];
+  const g = buildBoxPreview(st, { showBase: true, showLid: true, showPcb: false });
+  // Pin: cylinder + half sphere tip above the base plane.
+  const pins = meshesWithColor(g, 0xd78b3a);
+  check("preview: base pin meshes", pins.length === 2, String(pins.length));
+  if (pins.length === 2) {
+    const bb = new THREE.Box3();
+    for (const m of pins) bb.expandByObject(m);
+    // pinLength default = gap + stand height + pin diameter = 5; the sphere
+    // tip adds half the pin diameter on top.
+    check("preview: pin tip above PCB", near(bb.max.z, st.box.basePlaneThickness + 5 + st.box.standoffPinDiameter / 2, 0.2), bb.max.z.toFixed(2));
+  }
+  // Lid hole: an upward ray through the pushdown centre passes the open bore
+  // (no hit at the tube bottom) and stops at the lid underside.
+  const x = pcb.x + 10;
+  const y = pcb.y + 10;
+  // The raycaster reads matrixWorld, which is only refreshed by a render
+  // pass or an explicit update.
+  g.updateMatrixWorld(true);
+  const up = makeRay(new THREE.Vector3(x, y, 2), new THREE.Vector3(0, 0, 1));
+  const hits = visibleHits(g, up);
+  const tubeBottom = lidBottom - (shell.shellInsideHeight - (st.box.standoffHeight + st.box.pcbThickness));
+  check("preview: lid bore open", hits.some(h => near(h.point.z, lidBottom, 0.15)) &&
+    !hits.some(h => near(h.point.z, tubeBottom, 0.15)),
+    hits.map(h => h.point.z.toFixed(2)).join(","));
+}
+
+// --- 9. preview: yappTopPin puts a hole in the base and a solid tube in the lid ---
+{
+  const st = defaultState();
+  st.box.showSideBySide = false;
+  st.pcbStands = [[10, 10, 0, -1, 0, 0, 0, 0, 0, "both", "topPin"]];
+  const g = buildBoxPreview(st, { showBase: true, showLid: true, showPcb: false });
+  check("preview: topPin no base pin", meshesWithColor(g, 0xd78b3a).length === 0,
+    String(meshesWithColor(g, 0xd78b3a).length));
+  // Base bore: an upward ray through the stand centre passes unobstructed.
+  const x = pcb.x + 10;
+  const y = pcb.y + 10;
+  const gBase = buildBoxPreview(st, { showBase: true, showLid: false, showPcb: false });
+  gBase.updateMatrixWorld(true);
+  const baseHits = visibleHits(gBase, makeRay(new THREE.Vector3(x, y, 2), new THREE.Vector3(0, 0, 1)));
+  check("preview: base bore open", baseHits.length === 0, String(baseHits.length));
+  // Lid tube stays solid: the ray stops at the tube bottom.
+  const tubes = meshesWithColor(g, 0x999999);
+  check("preview: topPin lid tube solid", tubes.length === 1 &&
+    near(new THREE.Box3().setFromObject(tubes[0]).min.z,
+      lidBottom - (shell.shellInsideHeight - (st.box.standoffHeight + st.box.pcbThickness)), 0.1),
+    tubes.length ? new THREE.Box3().setFromObject(tubes[0]).min.z.toFixed(2) : "none");
+}
+
+// --- 10. preview: yappAllCorners places the stand at all four corners ---
+{
+  const st = defaultState();
+  st.box.showSideBySide = false;
+  st.pcbStands = [[10, 10, 0, -1, 0, 0, 0, 0, 0, "both", "pin", "allCorners"]];
+  const g = buildBoxPreview(st, { showBase: true, showLid: false, showPcb: false });
+  check("preview: allCorners four tubes", meshesWithColor(g, 0x666666).length === 4,
+    String(meshesWithColor(g, 0x666666).length));
+  const xs = meshesWithColor(g, 0x666666).map(m => {
+    const bb = new THREE.Box3().setFromObject(m);
+    return (bb.min.x + bb.max.x) / 2;
+  });
+  check("preview: allCorners mirrored X", near(Math.min(...xs), pcb.x + 10, 0.1) &&
+    near(Math.max(...xs), pcb.x + st.box.pcbLength - 10, 0.1), xs.map(v => v.toFixed(1)).join(","));
+}
+
+// --- 11. preview: n(d) coordinate system anchors the position ---
+{
+  const st = defaultState();
+  st.box.showSideBySide = false;
+  st.pcbStands = [[20, 30, 0, -1, 0, 0, 0, 0, 0, "baseOnly", "pin", "none", "yappCoordBox"]];
+  const g = buildBoxPreview(st, { showBase: true, showLid: false, showPcb: false });
+  const tubes = meshesWithColor(g, 0x666666);
+  check("preview: yappCoordBox position", tubes.length === 1 &&
+    near((new THREE.Box3().setFromObject(tubes[0]).min.x + new THREE.Box3().setFromObject(tubes[0]).max.x) / 2, 20, 0.1) &&
+    near((new THREE.Box3().setFromObject(tubes[0]).min.y + new THREE.Box3().setFromObject(tubes[0]).max.y) / 2, 30, 0.1),
+    tubes.length ? "ok" : "none");
+}
+
+// --- 12. preview: negative p(2) resolves from the lid and lifts the PCB ---
+{
+  const st = defaultState();
+  st.box.showSideBySide = false;
+  // p2 = -45: PCB top 45 below the lid inside -> bottom at 48 - 45 - 1.6.
+  st.pcbStands = [[10, 10, -45]];
+  const g = buildBoxPreview(st, { showBase: true, showLid: true, showPcb: true });
+  const boards = meshesWithColor(g, 0x1f7a33);
+  const expect = st.box.basePlaneThickness + shell.shellInsideHeight - 45 - st.box.pcbThickness;
+  check("preview: negative p2 lifts pcb", boards.length === 1 &&
+    near(new THREE.Box3().setFromObject(boards[0]).min.z, expect, 0.1),
+    boards.length ? new THREE.Box3().setFromObject(boards[0]).min.z.toFixed(2) : "none");
+  const tubes = meshesWithColor(g, 0x999999);
+  check("preview: pushdown follows negative p2", tubes.length === 1 &&
+    near(new THREE.Box3().setFromObject(tubes[0]).min.z, expect + st.box.pcbThickness, 0.1),
+    tubes.length ? new THREE.Box3().setFromObject(tubes[0]).min.z.toFixed(2) : "none");
+}
+
+// --- 13. wireframe smoke ---
+{
+  const st = defaultState();
+  st.pcbStands = [[10, 10, 0, -1, 0, 0, 0, 0, 0, "both", "pin", "allCorners"]];
+  const g = buildBoxPreview(st, { wireframe: true, showBase: true, showLid: true, showPcb: true });
+  let meshes = 0;
+  g.traverse(o => { if (o.isMesh && o.visible) meshes++; });
+  check("wireframe: meshes built", meshes > 0, String(meshes));
+}
+
+lines.push(fails === 0 ? "ALL PASS" : `${fails} FAILURES`);
+document.getElementById("out").textContent = lines.join("\n");
+</script>
+</body>
+</html>

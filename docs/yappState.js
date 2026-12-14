@@ -1,4 +1,4 @@
-// fileVersion: [14] - 14-12-2026 - 15:45
+// fileVersion: [15] - 14-12-2026 - 19:25
 // Central state for the YAPP_Box interactive manual.
 // Mirrors the parameter names and defaults of YAPP_Template_v3.scad.
 
@@ -52,6 +52,51 @@ export const shapeNames = [
 
 export const faceNames = ["yappLeft", "yappRight", "yappFront", "yappBack"];
 
+// BoxMounts element helpers (issue #195). They mirror the generator's
+// tolerance: named arguments are scanned over the whole element (isTrue,
+// YAPPgenerator_v3.scad:5664) and a sentinel value in a positional slot
+// counts as the default (getParamWithDefault, :5721), so a generator array
+// such as [13, 3, 3, 3, yappFront] parses the same way here.
+const faceSentinels = new Map(faceNames.map(name => [yappConstants[name], name.slice(4).toLowerCase()]));
+// Lower-case lookup so "front", "Front" and "yappFront" all resolve.
+const faceShortNames = new Map();
+for (const name of faceNames) {
+  const short = name.slice(4).toLowerCase();
+  faceShortNames.set(name.toLowerCase(), short);
+  faceShortNames.set(short, short);
+}
+
+// Selected faces of a boxMount element, in order of appearance. Accepts the
+// manual's short names ("front"), full yapp* names and the yapp* sentinels.
+export function boxMountFaces(m) {
+  const found = [];
+  const flat = [];
+  for (const value of m || []) {
+    // The faces field is stored as an array (n(a) allows several faces);
+    // generator arrays keep the sentinels as bare elements.
+    if (Array.isArray(value)) flat.push(...value);
+    else flat.push(value);
+  }
+  for (const value of flat) {
+    let short = null;
+    if (typeof value === "string") {
+      const key = value.toLowerCase();
+      if (faceShortNames.has(key)) short = faceShortNames.get(key);
+    } else if (typeof value === "number" && faceSentinels.has(value)) {
+      short = faceSentinels.get(value);
+    }
+    if (short && !found.includes(short)) found.push(short);
+  }
+  return found;
+}
+
+// Fillet radius of a boxMount element: only a plain number counts, a sentinel
+// (or the manual's face strings) in the slot means the generator default 0.
+export function boxMountFilletRadius(m) {
+  const value = m[4];
+  return typeof value === "number" && value > -30000 ? value : 0;
+}
+
 // Edge styling per boxType, mirroring the generator's boxStyles mapping
 // (YAPPgenerator_v3.scad:334-344): [shellEdgeTopBottom, shellEdgeVert].
 // Index = boxType; 0 = the YAPP_Template_v3.scad default (all rounded).
@@ -66,8 +111,8 @@ export const boxStyles = [
 
 // Default box parameters live in yappStateDefaults.js so "Reset to defaults"
 // can rebuild a fresh copy; re-exported here for existing importers.
-export { defaultBoxParams } from "./yappStateDefaults.js?v=19";
-import { defaultBoxParams, defaultState } from "./yappStateDefaults.js?v=19";
+export { defaultBoxParams } from "./yappStateDefaults.js?v=20";
+import { defaultBoxParams, defaultState } from "./yappStateDefaults.js?v=20";
 
 // Derived shell dimensions, same formulas as YAPPgenerator_v3.scad.
 export function computeShell(p) {
@@ -112,7 +157,11 @@ export function getPCB(p, shell) {
 // positional parameters are included so the indices never drift (issue #165);
 // a value of 0 means "use the generator's default" for the parameters noted:
 //   boxMounts:    [pos, screwDiameter, openingAddition, height, filletRadius,
-//                  face]                (face = n(a), filletRadius 0 = auto)
+//                  faces, noFillet, mountPart, center, altOrigin]
+//                  (pos = scalar or [pos, offsetX] (issue #195); faces =
+//                  array of face names, n(a); noFillet = n(b) yappNoFillet;
+//                  mountPart = n(c) "base" | "lid"; center = n(d) yappCenter;
+//                  altOrigin = n(e) yappAltOrigin; filletRadius 0 = auto)
 //   lightTubes:   [posx, posy, tubeLength, tubeWidth, tubeWall, gapAbovePcb,
 //                  type, lensThickness] (lensThickness 0 = none)
 //   pushButtons:  [posx, posy, capLength, capWidth, capRadius, capAboveLid,

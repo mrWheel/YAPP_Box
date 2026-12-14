@@ -1,7 +1,7 @@
-// fileVersion: [15] - 14-12-2026 - 18:10
+// fileVersion: [16] - 14-12-2026 - 19:25
 // Form builders for the interactive manual pages.
 
-import { state, updateBoxParam, defaultBoxParams, shapeNames, faceNames, yappConstants, notify } from "./yappState.js?v=19";
+import { state, updateBoxParam, defaultBoxParams, shapeNames, faceNames, yappConstants, notify, boxMountFaces } from "./yappState.js?v=20";
 
 const C = yappConstants;
 
@@ -32,6 +32,60 @@ function textRow(label, value, onChange) {
   input.value = value;
   input.addEventListener("input", () => onChange(input.value));
   row.append(lab, input);
+  return row;
+}
+
+// Single checkbox row (boolean named arguments, issue #195).
+function checkRow(label, checked, onChange) {
+  const row = document.createElement("div");
+  row.className = "param-row";
+  const lab = document.createElement("label");
+  lab.style.display = "flex";
+  lab.style.gap = "4px";
+  lab.style.alignItems = "center";
+  const chk = document.createElement("input");
+  chk.type = "checkbox";
+  chk.checked = checked;
+  chk.addEventListener("change", () => onChange(chk.checked));
+  lab.append(chk, document.createTextNode(label));
+  row.append(lab);
+  return row;
+}
+
+// Group of checkboxes stored as an array of selected values (multi-select
+// named arguments such as the boxMounts faces, issue #195). Legacy saves may
+// hold a single string; it is treated as a one-element selection.
+function checkGroupRow(label, values, options, onChange) {
+  const selected = Array.isArray(values) ? values : (values ? [values] : []);
+  const row = document.createElement("div");
+  row.className = "param-row";
+  const lab = document.createElement("label");
+  lab.textContent = label;
+  row.append(lab);
+  const box = document.createElement("div");
+  box.style.display = "flex";
+  box.style.gap = "10px";
+  box.style.flexWrap = "wrap";
+  for (const opt of options) {
+    const item = document.createElement("label");
+    item.style.display = "flex";
+    item.style.gap = "4px";
+    item.style.alignItems = "center";
+    const chk = document.createElement("input");
+    chk.type = "checkbox";
+    chk.checked = selected.includes(opt.value);
+    chk.addEventListener("change", () => {
+      const next = [...selected];
+      if (chk.checked) next.push(opt.value);
+      else next.splice(next.indexOf(opt.value), 1);
+      selected.length = 0;
+      selected.push(...next);
+      onChange(next);
+    });
+    item.append(chk, document.createTextNode(opt.label));
+    box.append(item);
+  }
+  row.append(box);
   return row;
 }
 
@@ -282,7 +336,10 @@ function notifyState() {
 }
 
 // Generic editor for a feature array (issue #150).
-// fields: [{ label, index, type: "number" | "select" | "text", options }]
+// fields: [{ label, index, type, options }] where type is "number", "select",
+// "text", "boolean" (checkbox), "checkgroup" (checkbox group stored as an
+// array, issue #195) or "positionVector" (two number inputs for a p(0) value
+// that is either a scalar or a [pos, offset] vector, issue #195).
 // makeItem: function returning a default element for the array.
 export function buildFeatureEditor(container, arrayName, title, fields, makeItem) {
   const div = document.createElement("div");
@@ -315,6 +372,36 @@ export function buildFeatureEditor(container, arrayName, title, fields, makeItem
         itemDiv.append(selectRow(field.label, item[field.index], field.options, set));
       } else if (field.type === "text") {
         itemDiv.append(textRow(field.label, item[field.index], set));
+      } else if (field.type === "boolean") {
+        itemDiv.append(checkRow(field.label, item[field.index] === true, set));
+      } else if (field.type === "checkgroup") {
+        // The selected values are read through field.read when given (a
+        // generator-style boxMount element may carry face sentinels in the
+        // filletRadius slot); toggling one moves such a sentinel out of the
+        // positional slot into the faces array (staleIndex).
+        const current = field.read ? field.read(item) : item[field.index];
+        itemDiv.append(checkGroupRow(field.label, current, field.options, v => {
+          if (field.read && !(typeof item[field.staleIndex] === "number" && item[field.staleIndex] > -30000)) {
+            item[field.staleIndex] = undefined;
+          }
+          item[field.index] = v;
+          notify();
+        }));
+      } else if (field.type === "positionVector") {
+        // p(0) is a scalar or a [pos, offset] vector (issue #195). The offset
+        // is kept in the same element so the exported array matches the
+        // generator; a zero offset collapses to the scalar form.
+        const current = () => Array.isArray(item[field.index]) ? item[field.index] : [item[field.index], 0];
+        itemDiv.append(numberRow(field.label, current()[0] || 0, v => {
+          const off = current()[1] || 0;
+          item[field.index] = off ? [v, off] : v;
+          notify();
+        }));
+        itemDiv.append(numberRow("Offset X (p0, 2nd element)", current()[1] || 0, v => {
+          const pos = current()[0] || 0;
+          item[field.index] = v ? [pos, v] : pos;
+          notify();
+        }));
       } else {
         itemDiv.append(numberRow(field.label, item[field.index], set));
       }
@@ -378,15 +465,27 @@ const cornerOptions = [
 export const featureEditors = [
   {
     arrayName: "boxMounts", title: "BoxMounts",
+    // Element layout follows the generator's positional parameters p(0)-p(4);
+    // the named arguments n(a)-n(e) are stored as extra fields after them
+    // (issue #195): faces (array), yappNoFillet, mount part, yappCenter and
+    // yappAltOrigin as booleans/strings.
     fields: [
-      { label: "Position along wall (p0)", index: 0, type: "number" },
+      { label: "Position along wall (p0)", index: 0, type: "positionVector" },
       { label: "Screw diameter (p1)", index: 1, type: "number" },
-      { label: "Opening addition (p2)", index: 2, type: "number" },
+      { label: "Opening addition (p2, 0 = circular hole, < 0 = slot across wall)", index: 2, type: "number" },
       { label: "Height (p3)", index: 3, type: "number" },
       { label: "Fillet radius (0 = auto) (p4)", index: 4, type: "number" },
-      { label: "Face (n(a))", index: 5, type: "select", options: faceOptions },
+      { label: "Faces (n(a), one or more)", index: 5, type: "checkgroup", options: faceOptions,
+        read: boxMountFaces, staleIndex: 4 },
+      { label: "No fillet (n(b), yappNoFillet)", index: 6, type: "boolean" },
+      { label: "Mount part (n(c))", index: 7, type: "select", options: [
+        { value: "base", label: "yappBase (default)" },
+        { value: "lid", label: "yappLid" },
+      ] },
+      { label: "Centre position (n(d), yappCenter)", index: 8, type: "boolean" },
+      { label: "Alt origin (n(e), yappAltOrigin, Back/Right only)", index: 9, type: "boolean" },
     ],
-    makeItem: () => [10, 3, 0, 8, 0, "front"],
+    makeItem: () => [10, 3, 0, 8, 0, ["front"], false, "base", false, false],
   },
   {
     arrayName: "lightTubes", title: "LightTubes",

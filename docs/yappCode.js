@@ -1,9 +1,9 @@
-// fileVersion: [11] - 14-12-2026 - 21:09
+// fileVersion: [12] - 14-12-2026 - 22:47
 // OpenSCAD code export for the interactive manual (issue #168).
 // Serializes the manual's state into the exact syntax YAPP_Template_v3.scad
 // expects, so users can copy the code and paste it into their own program.
 
-import { state, yappConstants, boxMountFaces, boxMountFilletRadius } from "./yappState.js?v=22";
+import { state, yappConstants, boxMountFaces, boxMountFilletRadius } from "./yappState.js?v=23";
 
 const C = yappConstants;
 
@@ -186,6 +186,58 @@ export function exportLightTubes(items) {
   return `lightTubes =\n[\n${lines.join(",\n")}\n];`;
 }
 
+// Push-button shape token (issue #197): the manual stores the short names
+// ("rectangle", "circle", ...), generator arrays carry the yapp* sentinels;
+// the export always uses the generator's sentinel names.
+const buttonShapeTokens = new Map([
+  ["rectangle", "yappRectangle"],
+  ["circle", "yappCircle"],
+  ["polygon", "yappPolygon"],
+  ["roundedRect", "yappRoundedRect"],
+  ["circleWithFlats", "yappCircleWithFlats"],
+  ["circleWithKey", "yappCircleWithKey"],
+]);
+function buttonShapeToken(v) {
+  if (typeof v === "string") {
+    if (buttonShapeTokens.has(v)) return buttonShapeTokens.get(v);
+    // Generator-style name ("yappCircle") passes through unchanged.
+    if (v.startsWith("yapp")) return v;
+  }
+  if (typeof v === "number" && constantNames.has(v)) return constantNames.get(v);
+  return formatValue(v);
+}
+
+// Export one pushButtons item: positional p(0)-p(16) plus the named
+// arguments n(a)-n(d) in the forms the generator scans for (bare sentinel
+// tokens and the [yappPCBName, name] pair). The polygon definition goes in
+// as the [yappPolygonDef, points] named argument when shape = yappPolygon.
+// Trailing positional zeros are trimmed; named arguments are never trimmed
+// (issue #197).
+function formatPushButtonItem(item) {
+  const values = [];
+  for (let i = 0; i < 10; i++) values.push(formatValue(item[i]));
+  values.push(buttonShapeToken(item[10]));
+  for (let i = 11; i < 17; i++) values.push(formatValue(item[i]));
+  while (values.length > 1 && values[values.length - 1] === "0") values.pop();
+  const coord = item[17];
+  if (coord === "yappCoordBox") values.push("yappCoordBox");
+  if (coord === "yappCoordBoxInside") values.push("yappCoordBoxInside");
+  if (item[18] === true) values.push("yappAltOrigin");
+  if (item[19] === true) values.push("yappNoFillet");
+  if (buttonShapeToken(item[10]) === "yappPolygon") {
+    const pts = parsePolygonPoints(item[21]);
+    if (pts) values.push(`[yappPolygonDef, ${JSON.stringify(pts)}]`);
+  }
+  if (item[20] && item[20] !== "Main") values.push(`[yappPCBName, ${formatValue(item[20])}]`);
+  return "  [" + values.join(", ") + "]";
+}
+
+export function exportPushButtons(items) {
+  if (!items || items.length === 0) return "pushButtons = [];";
+  const lines = items.map(formatPushButtonItem);
+  return `pushButtons =\n[\n${lines.join(",\n")}\n];`;
+}
+
 export function exportCutouts(name, items) {
   if (!items || items.length === 0) return `${name} = [];`;
   const lines = items.map(item => formatCutoutItem(item));
@@ -227,7 +279,7 @@ export function exportForPage(pageId, cutoutArrayName) {
     case "page-lighttubes":
       return exportLightTubes(state.lightTubes);
     case "page-pushbuttons":
-      return exportArray("pushButtons", state.pushButtons, 10);
+      return exportPushButtons(state.pushButtons);
     case "page-connectors":
       return exportArray("connectors", state.connectors, 10);
     case "page-pcbstands":

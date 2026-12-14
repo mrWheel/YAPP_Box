@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Test #197</title>
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
+  "three-bvh-csg": "https://cdn.jsdelivr.net/npm/three-bvh-csg@0.0.16/src/index.js",
+  "three-mesh-bvh": "https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.7.3/src/index.js" } }
+</script>
+</head>
+<body>
+<pre id="out">RUNNING</pre>
+<script>
+window.addEventListener("error", e => {
+  document.getElementById("out").textContent = "ERROR: " + e.message + "\n" + (e.error && e.error.stack || "");
+});
+</script>
+<script type="module">
+import * as THREE from "three";
+import { defaultState } from "./yappStateDefaults.js?v=23";
+import { state, computeShell, getPCB, resolveStandoffHeight, yappConstants as C } from "./yappState.js?v=23";
+import { buildBoxPreview } from "./yappGeometry.js?v=23";
+import { buildFeatureEditor, featureEditors } from "./yappForms.js?v=23";
+import { exportForPage } from "./yappCode.js?v=23";
+
+const lines = [];
+let fails = 0;
+function check(name, cond, detail) {
+  lines.push(`${cond ? "PASS" : "FAIL"} ${name}${detail ? " :: " + detail : ""}`);
+  if (!cond) fails++;
+}
+function near(a, b, eps = 0.35) { return Math.abs(a - b) <= eps; }
+
+const dummyCam = new THREE.PerspectiveCamera();
+function makeRay(o, d) { const r = new THREE.Raycaster(o, d); r.camera = dummyCam; return r; }
+function visibleHits(group, ray) {
+  return ray.intersectObject(group, true).filter(h => h.object.visible);
+}
+function meshesWithColor(group, hex) {
+  const found = [];
+  group.traverse(o => {
+    if (o.isMesh && o.visible && o.material && o.material.color && o.material.color.getHex() === hex) found.push(o);
+  });
+  return found;
+}
+
+const s = defaultState();
+const shell = computeShell(s.box);
+const pcb = getPCB(s.box, shell);
+const lidBottom = shell.shellHeight - s.box.lidPlaneThickness;
+
+// --- 1. editor: Add pushButton produces the 22-element default aligned
+//        with the generator's positional parameters (issue #197) ---
+{
+  const editor = featureEditors.find(e => e.arrayName === "pushButtons");
+  state.pushButtons = [];
+  const container = document.createElement("div");
+  buildFeatureEditor(container, editor.arrayName, editor.title, editor.fields, editor.makeItem);
+  container.querySelector(".btn-add").click();
+  const item = state.pushButtons[0];
+  check("editor: 22-element default", Array.isArray(item) && item.length === 22, String(item && item.length));
+  check("editor: shape at generator index 10", item[10] === "rectangle", String(item[10]));
+  check("editor: coord system default (n(a))", item[17] === "yappCoordPCB", String(item[17]));
+  check("editor: pcb name default (n(d))", item[20] === "Main", String(item[20]));
+  check("editor: generator defaults p13-p16", item[13] === 2.0 && item[14] === 2.5 &&
+    item[15] === 0.25 && item[16] === 0.05, JSON.stringify(item.slice(13, 17)));
+}
+
+// --- 2. export: all positional and named args in generator form ---
+{
+  state.pushButtons = [[10, 10, 12, 12, 2, 3, 6, 1.2, 0, 0, "rectangle", 15, 0.8,
+    2.0, 2.5, 0.25, 0.05, "yappCoordBox", true, true, "Aux", ""]];
+  const code = exportForPage("page-pushbuttons");
+  check("export: full item", code.includes(
+    "[10, 10, 12, 12, 2, 3, 6, 1.2, 0, 0, yappRectangle, 15, 0.8, 2, 2.5, 0.25, 0.05, yappCoordBox, yappAltOrigin, yappNoFillet, [yappPCBName, \"Aux\"]]"),
+    code.replace(/\n/g, " "));
+}
+
+// --- 3. export: legacy 11-element item keeps the shape token, zeros trimmed ---
+{
+  state.pushButtons = [[10, 10, 12, 12, 2, 3, 6, 1.2, 0, 0, "rectangle"]];
+  const code = exportForPage("page-pushbuttons");
+  check("export: legacy item", code.includes("[10, 10, 12, 12, 2, 3, 6, 1.2, 0, 0, yappRectangle]"),
+    code.replace(/\n/g, " "));
+}
+
+// --- 4. export: shape tokens (short name, sentinel, generator-style name) ---
+{
+  state.pushButtons = [[10, 10, 12, 12, 2, 3, 6, 1.2, 0, 0, "circle"]];
+  check("export: circle token", exportForPage("page-pushbuttons").includes("yappCircle"),
+    exportForPage("page-pushbuttons").replace(/\n/g, " "));
+  state.pushButtons = [[10, 10, 12, 12, 2, 3, 6, 1.2, 0, 0, C.yappCircle]];
+  check("export: sentinel token", exportForPage("page-pushbuttons").includes("yappCircle"));
+  state.pushButtons = [[10, 10, 12, 12, 2, 3, 6, 1.2, 0, 0, "yappRoundedRect"]];
+  check("export: generator-style name passes through",
+    exportForPage("page-pushbuttons").includes("yappRoundedRect"));
+}
+
+// --- 5. export: polygon shape adds the [yappPolygonDef, points] argument ---
+{
+  state.pushButtons = [[10, 10, 12, 12, 2, 3, 6, 1.2, 0, 0, "polygon", 0, 0, 0, 0, 0, 0,
+    "yappCoordPCB", false, false, "Main", "[[0,0],[10,0],[5,8]]"]];
+  const code = exportForPage("page-pushbuttons");
+  check("export: polygon def", code.includes("[yappPolygonDef, [[0,0],[10,0],[5,8]]]"),
+    code.replace(/\n/g, " "));
+}
+
+// --- 6. preview: cap sits in the lid hole, top at shellHeight + capAboveLid ---
+{
+  const st = defaultState();
+  st.box.showSideBySide = false;
+  st.pushButtons = [[10, 10, 12, 12, 2, 3, 6, 1.2, 0]];
+  const g = buildBoxPreview(st, { showBase: false, showLid: true, showPcb: false });
+  const caps = meshesWithColor(g, 0x44aa44);
+  check("preview: one cap mesh", caps.length === 1, String(caps.length));
+  if (caps.length === 1) {
+    const bb = new THREE.Box3().setFromObject(caps[0]);
+    check("preview: cap top above lid", near(bb.max.z, shell.shellHeight + 3, 0.1), bb.max.z.toFixed(2));
+    check("preview: cap bottom at lid underside", near(bb.min.z, lidBottom, 0.1), bb.min.z.toFixed(2));
+  }
+}
+
+// --- 7. preview: the cup hangs below the lid plane into the box ---
+{
+  const st = defaultState();
+  st.box.showSideBySide = false;
+  st.pushButtons = [[10, 10, 12, 12, 2, 3, 6, 1.2, 0]];
+  const g = buildBoxPreview(st, { showBase: false, showLid: true, showPcb: false });
+  const cups = meshesWithColor(g, 0x888888);
+  check("preview: one cup mesh", cups.length === 1, String(cups.length));
+  if (cups.length === 1) {
+    const bb = new THREE.Box3().setFromObject(cups[0]);
+    // cupDepth = switchTravel (1.2) + 2 * buttonSlack (0.25) = 1.7;
+    // outer solid depth = cupDepth + buttonWall (2.0).
+    check("preview: cup extends into the box", near(bb.min.z, lidBottom - 1.7 - 2.0, 0.1), bb.min.z.toFixed(2));
+    check("preview: cup top at lid underside", near(bb.max.z, lidBottom, 0.1), bb.max.z.toFixed(2));
+  }
+}
+
+// --- 8. preview: switchTravel (p7) deepens the cup ---
+{
+  const st = defaultState();
+  st.box.showSideBySide = false;
+  st.pushButtons = [[10, 10, 12, 12, 2, 3, 6, 3.0, 0]];
+  const g = buildBoxPreview(st, { showBase: false, showLid: true, showPcb: false });
+  const cups = meshesWithColor(g, 0x888888);
+  // cupDepth = 3.0 + 0.5 = 3.5
+  check("preview: p7 deepens cup", cups.length === 1 &&
+    near(new THREE.Box3().setFromObject(cups[0]).min.z, lidBottom - 3.5 - 2.0, 0.1),
+    cups.length ? new THREE.Box3().setFromObject(cups[0]).min.z.toFixed(2) : "none");
+}
+
+// --- 9. preview: the lid hole pierces the lid plane (buttonCutout) ---
+{
+  const st = defaultState();
+  st.box.showSideBySide = false;
+  st.pushButtons = [[10, 10, 12, 12, 2, 3, 6, 1.2, 0]];
+  const g = buildBoxPreview(st, { showBase: false, showLid: true, showPcb: false });
+  // A ray 6.0 mm off centre passes the cap (half width 5.875) and the hole
+  // (half width 6.25): it must cross the whole lid plane unobstructed and
+  // first hit the cup bottom slab (cupDepth below the lid underside).
+  const x = pcb.x + 10;
+  const y = pcb.y + 10;
+  const down = makeRay(new THREE.Vector3(x + 6.0, y, shell.shellHeight + 10), new THREE.Vector3(0, 0, -1));
+  const hits = visibleHits(g, down);
+  check("preview: hole pierces lid + open cup", hits.length > 0 &&
+    near(hits[0].point.z, lidBottom - 1.7, 0.15),
+    hits.length ? hits[0].point.z.toFixed(2) : "none");
+  // Centre ray hits the cap top.
+  const centre = makeRay(new THREE.Vector3(x, y, shell.shellHeight + 10), new THREE.Vector3(0, 0, -1));
+  const cHits = visibleHits(g, centre);
+  check("preview: centre ray hits cap", cHits.length > 0 &&
+    near(cHits[0].point.z, shell.shellHeight + 3, 0.15),
+    cHits.length ? cHits[0].point.z.toFixed(2) : "none");
+}
+
+// --- 10. preview: poleDiameter (p8) and switchHeight (p6) drive pole/holder ---
+{
+  const st = defaultState();
+  st.box.showSideBySide = false;
+  // p8 = 4: pole (d = 4 - 0.25) and pole holder appear; p6 = 10 shortens
+  // them: buttonTop2Lid = 48 - 2.6 - 10 = 35.4, poleLen = 35.4 - 0.5 = 34.9.
+  st.pushButtons = [[10, 10, 12, 12, 2, 3, 10, 1.2, 4]];
+  const g = buildBoxPreview(st, { showBase: false, showLid: true, showPcb: false });
+  const poles = meshesWithColor(g, 0xd78b3a);
+  check("preview: pole mesh", poles.length === 1, String(poles.length));
+  if (poles.length === 1) {
+    const bb = new THREE.Box3().setFromObject(poles[0]);
+    check("preview: pole length from p6", near(bb.max.z, lidBottom, 0.1) &&
+      near(bb.min.z, lidBottom - 34.9, 0.2), `${bb.min.z.toFixed(2)}..${bb.max.z.toFixed(2)}`);
+  }
+  // holderLength = 35.4 - 1.7 - 2.0 - 2.5 - 0.25 = 28.95; the cup+holder
+  // solid reaches holderLength below the cup bottom.
+  const cups = meshesWithColor(g, 0x888888);
+  check("preview: pole holder from p8", cups.length === 1 &&
+    near(new THREE.Box3().setFromObject(cups[0]).min.z, lidBottom - 1.7 - 2.0 - 28.95, 0.2),
+    cups.length ? new THREE.Box3().setFromObject(cups[0]).min.z.toFixed(2) : "none");
+}
+
+// --- 11. preview: switch body reference on the PCB (drawSwitchOnPCB) ---
+{
+  const st = defaultState();
+  st.box.showSideBySide = false;
+  st.pushButtons = [[10, 10, 12, 12, 2, 3, 6, 1.2, 0]];
+  const g = buildBoxPreview(st, { showBase: false, showLid: false, showPcb: true });
+  const bodies = meshesWithColor(g, 0x333333);
+  check("preview: switch body", bodies.length === 1, String(bodies.length));
+  if (bodies.length === 1) {
+    const bb = new THREE.Box3().setFromObject(bodies[0]);
+    // Body: 5 x 5 x (switchHeight - min(travel, 0.5)) = 5.5 high, sitting
+    // basePlaneThickness above the PCB bottom.
+    const z0 = pcb.z - st.box.pcbThickness + st.box.basePlaneThickness;
+    check("preview: body height/position", near(bb.min.z, z0, 0.1) && near(bb.max.z, z0 + 5.5, 0.1),
+      `${bb.min.z.toFixed(2)}..${bb.max.z.toFixed(2)}`);
+    check("preview: body centred on pos", near((bb.min.x + bb.max.x) / 2, pcb.x + 10, 0.1) &&
+      near((bb.min.y + bb.max.y) / 2, pcb.y + 10, 0.1));
+  }
+  const indicators = meshesWithColor(g, 0xdddddd);
+  check("preview: travel indicator", indicators.length === 1, String(indicators.length));
+
+  const g2 = buildBoxPreview(st, { showBase: false, showLid: false, showPcb: false });
+  check("preview: no body without PCB", meshesWithColor(g2, 0x333333).length === 0);
+}
+
+// --- 12. preview: angle (p11) rotates the cap ---
+{
+  const st = defaultState();
+  st.box.showSideBySide = false;
+  st.pushButtons = [[10, 10, 12, 12, 2, 3, 6, 1.2, 0, 0, "rectangle", 45]];
+  const g = buildBoxPreview(st, { showBase: false, showLid: true, showPcb: false });
+  const caps = meshesWithColor(g, 0x44aa44);
+  if (caps.length === 1) {
+    const bb = new THREE.Box3().setFromObject(caps[0]);
+    // Rotated square side 11.75: bounding box = side * (|cos| + |sin|).
+    const span = bb.max.x - bb.min.x;
+    check("preview: angle rotates cap", near(span, 11.75 * Math.SQRT2, 0.35), span.toFixed(2));
+  } else {
+    check("preview: angle rotates cap", false, "no cap mesh");
+  }
+}
+
+// --- 13. preview: coordinate systems (n(a)/n(b)) place the button ---
+{
+  const st = defaultState();
+  st.box.showSideBySide = false;
+  st.pushButtons = [[20, 30, 12, 12, 2, 3, 6, 1.2, 0, 0, "rectangle", 0, 0, 0, 0, 0, 0, "yappCoordBox"]];
+  const g = buildBoxPreview(st, { showBase: false, showLid: true, showPcb: false });
+  const caps = meshesWithColor(g, 0x44aa44);
+  check("preview: yappCoordBox position", caps.length === 1 &&
+    near((new THREE.Box3().setFromObject(caps[0]).min.x + new THREE.Box3().setFromObject(caps[0]).max.x) / 2, 20, 0.1) &&
+    near((new THREE.Box3().setFromObject(caps[0]).min.y + new THREE.Box3().setFromObject(caps[0]).max.y) / 2, 30, 0.1),
+    caps.length ? "ok" : "none");
+
+  const st2 = defaultState();
+  st2.box.showSideBySide = false;
+  st2.pushButtons = [[20, 30, 12, 12, 2, 3, 6, 1.2, 0, 0, "rectangle", 0, 0, 0, 0, 0, 0, "yappCoordBox", true]];
+  const g2 = buildBoxPreview(st2, { showBase: false, showLid: true, showPcb: false });
+  const caps2 = meshesWithColor(g2, 0x44aa44);
+  const bb2 = caps2.length === 1 ? new THREE.Box3().setFromObject(caps2[0]) : null;
+  check("preview: yappAltOrigin mirrors X", bb2 && near((bb2.min.x + bb2.max.x) / 2, shell.shellLength - 20, 0.1),
+    bb2 ? ((bb2.min.x + bb2.max.x) / 2).toFixed(2) : "none");
+
+  const st3 = defaultState();
+  st3.box.showSideBySide = false;
+  st3.pushButtons = [[20, 30, 12, 12, 2, 3, 6, 1.2, 0, 0, "rectangle", 0, 0, 0, 0, 0, 0, "yappCoordBoxInside"]];
+  const g3 = buildBoxPreview(st3, { showBase: false, showLid: true, showPcb: false });
+  const caps3 = meshesWithColor(g3, 0x44aa44);
+  const bb3 = caps3.length === 1 ? new THREE.Box3().setFromObject(caps3[0]) : null;
+  check("preview: yappCoordBoxInside position", bb3 &&
+    near((bb3.min.x + bb3.max.x) / 2, 20 + s.box.wallThickness, 0.1) &&
+    near((bb3.min.y + bb3.max.y) / 2, 30 + s.box.wallThickness, 0.1),
+    bb3 ? `${((bb3.min.x + bb3.max.x) / 2).toFixed(2)}/${((bb3.min.y + bb3.max.y) / 2).toFixed(2)}` : "none");
+}
+
+// --- 14. preview: heightToTopOfPcb (p9) shifts the button depth math ---
+{
+  const st = defaultState();
+  st.box.showSideBySide = false;
+  // p9 = 5: pcbTop2Lid = 48 - 5 = 43, buttonTop2Lid = 43 - 6 = 37,
+  // poleLen = 37 - 0.5 = 36.5 (p8 = 4 so the pole is drawn).
+  st.pushButtons = [[10, 10, 12, 12, 2, 3, 6, 1.2, 4, 5]];
+  const g = buildBoxPreview(st, { showBase: false, showLid: true, showPcb: false });
+  const poles = meshesWithColor(g, 0xd78b3a);
+  check("preview: p9 pole length", poles.length === 1 &&
+    near(new THREE.Box3().setFromObject(poles[0]).min.z, lidBottom - 36.5, 0.2),
+    poles.length ? new THREE.Box3().setFromObject(poles[0]).min.z.toFixed(2) : "none");
+}
+
+// --- 15. wireframe smoke ---
+{
+  const st = defaultState();
+  st.pushButtons = [[10, 10, 12, 12, 2, 3, 6, 1.2, 4]];
+  const g = buildBoxPreview(st, { wireframe: true, showBase: true, showLid: true, showPcb: true });
+  let meshes = 0;
+  g.traverse(o => { if (o.isMesh && o.visible) meshes++; });
+  check("wireframe: meshes built", meshes > 0, String(meshes));
+}
+
+lines.push(fails === 0 ? "ALL PASS" : `${fails} FAILURES`);
+document.getElementById("out").textContent = lines.join("\n");
+</script>
+</body>
+</html>

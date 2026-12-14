@@ -1,5 +1,31 @@
 # YAPP Change Log
 
+## Rev. v3.3.9 (14-12-2026 10:33)
+* Fixed sanityCheckList bug: cutoutsBase was checked 6 times instead of checking each cutout list
+* Added yappRing and yappSphere to valid cutout shapes in sanity checks
+* Removed dead code: TestX2LeftOrigin module with undefined translateX2LeftOrigin function
+* Fixed template documentation drift: version string, default origins, parameter documentation
+* Added missing parameters to template: pushButtons p(16) snapSlack, displayMounts p[18] capSlack, imagesPlane array
+* Fixed typos in template: "sqrtuare" -> "square", "Chanfered" -> "Chamfered", "0-4" -> "0-5"
+* Fixed hookBaseOutside() closing comment
+* Added Pre-variant hooks to template: hookBaseInsidePre, hookBaseOutsidePre, hookLidInsidePre, hookLidOutsidePre
+* Updated README: parameter names (standoffPinDiameter, standoffHoleSlack), added ridgeGap and boxType, fixed hook names, fixed ConnectorsPCB heading
+* Backfilled CHANGELOG with v3.1, v3.3, v3.3.7, and v3.3.8 entries
+
+## Rev. v3.3.7 (2025-04-17)
+* Added `ridgeGap` parameter for gap between base ridge and lid when assembled
+* Various bug fixes and documentation updates
+
+## Rev. v3.3 (2024-XX-XX)
+* Added `yappSphere` cutout shape (3D sphere cutouts)
+* Added `yappRing` cutout shape
+* Various improvements and bug fixes
+
+## Rev. v3.1 (2023-XX-XX)
+* Added `displayMounts` feature for mounting displays through the lid
+* Support for multiple PCBs with `[yappPCBName, "XXX"]`
+* Various improvements and bug fixes
+
 ## Rev. v3.0.1 (2024-01-15)
 * Re-organzie Git repo to maintain only the latest version in the `main` branch.
 * The core files (`YAPP_Template_v3.scad`, `YAPPgenerator_v3.scad`) now keep only a major version in their filename, and live in the root of the repo.

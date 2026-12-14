@@ -21,6 +21,8 @@ It all starts with the dimensions of the PCB going inside your Project Box, as w
 ```openscad
 printBaseShell      = true;
 printLidShell       = true;
+printSwitchExtenders = true;
+printDisplayClips    = true;
 
 // Edit these parameters for your own board dimensions
 wallThickness       = 1.0;
@@ -47,13 +49,17 @@ paddingLeft         = 1;
 // Make sure this isn't less than lidWallHeight
 ridgeHeight         = 3;
 ridgeSlack          = 0.2;
+ridgeGap            = 0.5;  // Gap between base ridge and lid when assembled (new in v3.3.7)
 roundRadius         = 2.0;  // don't make this to big..
+
+// Box Types 0-5: 0=rounded edges, 1=square, 2=chamfered, etc.
+boxType             = 0;
 
 //-- How much the PCB needs to be raised from the base
 //-- to leave room for solderings and whatnot
 standoffHeight      = 5.0;
-pinDiameter         = 1.0;
-pinHoleSlack        = 0.5;
+standoffPinDiameter = 1.0;
+standoffHoleSlack   = 0.5;
 standoffDiameter    = 4;
 ```
 
@@ -96,7 +102,7 @@ A picture is worth a thousand words ...
 ### Connectors between *Base* and *Lid*:
 ![YAPP_connectors](https://user-images.githubusercontent.com/5585427/150956348-cfb4f550-a261-493a-9b86-6175e169b2bc.png)
 
-### ConnectorsPCB between *Base* and *Lid* that fixates the PCB:
+### Connectors that fixate the PCB:
 ![connectorTypes](https://user-images.githubusercontent.com/5585427/192100231-b6df4e7d-50e8-4b75-8e8b-85a4b2d3e3b7.png)
 
 ![YAPP_connector_D](https://user-images.githubusercontent.com/5585427/150956341-5c087f45-c228-46db-8eb1-b3add2e9afca.png)
@@ -120,11 +126,11 @@ Inserts are great for making a screw connection between the base and the lid.
 
 ### Hooks:
 There are two type of "hooks"; at the inside of the box or at the outside of the box
-#### `baseHookOutside()`:
+#### `hookBaseOutside()`:
 ![baseHookOutside](https://user-images.githubusercontent.com/5585427/153425144-9401e969-8988-47e6-9c12-a3eaf052bfca.png)
 
 ![baseHookOutside3D](https://user-images.githubusercontent.com/5585427/153425145-ecd9bebd-82ba-4ab0-9685-9bf1c9b9273f.png)
-#### `lidHookInside()`:
+#### `hookLidInside()`:
 ![lidHooksInside1](https://user-images.githubusercontent.com/5585427/153425146-485d8cde-c530-4ab6-879d-3958ca5384ba.png)
 
 ![lidHooksInside3Db](https://user-images.githubusercontent.com/5585427/153425147-831b7f9c-1c74-4c58-8a3d-11b96aaf3107.png)

@@ -1,13 +1,13 @@
-// fileVersion: [18] - 14-12-2026 - 21:09
+// fileVersion: [19] - 14-12-2026 - 22:47
 // Simplified 3D geometry builder for the YAPP_Box preview.
 // The box is built as an assembly of opaque slabs (floor, four walls, lid)
 // so faces and contours are clearly visible against the light background.
 // Cutouts are cut as real holes with three-bvh-csg (issue #194).
 
 import * as THREE from "three";
-import { Brush, Evaluator, SUBTRACTION, INTERSECTION } from "three-bvh-csg";
+import { Brush, Evaluator, SUBTRACTION, INTERSECTION, ADDITION } from "three-bvh-csg";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { computeShell, getPCB, resolveStandoffHeight, yappConstants, boxStyles, boxMountFaces } from "./yappState.js?v=22";
+import { computeShell, getPCB, resolveStandoffHeight, yappConstants, boxStyles, boxMountFaces } from "./yappState.js?v=23";
 
 const C = yappConstants;
 
@@ -1011,26 +1011,25 @@ function addBoxMounts(group, p, shell, mounts, part) {
   }
 }
 
-// Light tube position resolution (issue #196). Mirrors the generator's
-// getCoordSystem/translate2Box_X/Y for the lid face
+// Lid-feature position resolution (issues #196/#197). Mirrors the
+// generator's getCoordSystem/translate2Box_X/Y for the lid face
 // (YAPPgenerator_v3.scad:5830-5899): yappCoordPCB (default, n(a)) anchors
 // at the PCB corner with no mirroring on the lid; yappCoordBox measures
 // from the box corner and is mirrored by yappAltOrigin (n(b));
 // yappCoordBoxInside measures from the inner wall face, also mirrored by
 // yappAltOrigin. The n(d) PCB name resolves against the single manual PCB
-// ("Main"), as for cutouts.
-function lightTubeXY(t, p, shell) {
+// ("Main"), as for cutouts. Shared by the lightTubes (t[10]/t[11]) and
+// pushButtons (b[17]/b[18]) arrays.
+function lidFeatureXY(x, y, coord, alt, p, shell) {
   const pcb = getPCB(p, shell);
-  const coord = t[10] || "yappCoordPCB";
-  const alt = t[11] === true;
   if (coord === "yappCoordBox") {
-    return [alt ? shell.shellLength - t[0] : t[0], t[1]];
+    return [alt ? shell.shellLength - x : x, y];
   }
   if (coord === "yappCoordBoxInside") {
-    return [alt ? shell.shellInsideLength - t[0] + p.wallThickness : t[0] + p.wallThickness,
-            t[1] + p.wallThickness];
+    return [alt ? shell.shellInsideLength - x + p.wallThickness : x + p.wallThickness,
+            y + p.wallThickness];
   }
-  return [pcb.x + t[0], pcb.y + t[1]];
+  return [pcb.x + x, pcb.y + y];
 }
 
 // Circle tolerance for the tube type (p6): the manual stores "circle"/
@@ -1055,7 +1054,7 @@ function addLightTubes(group, p, shell, tubes) {
   const evaluator = new Evaluator();
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffaa, transparent: true, opacity: 0.6 });
   for (const t of tubes || []) {
-    const [x, y] = lightTubeXY(t, p, shell);
+    const [x, y] = lidFeatureXY(t[0], t[1], t[10] || "yappCoordPCB", t[11] === true, p, shell);
     const wall = Math.max(t[4] || 0, 0);
     const len = Math.max(t[2] || 0, 0.1);
     const wid = Math.max(t[3] || 0, 0.1);
@@ -1101,7 +1100,7 @@ function addLightTubes(group, p, shell, tubes) {
 // hole. Circle hole diameter = tubeLength (generator cutout radius
 // tLength/2), rectangle hole = tubeWidth x tubeLength.
 function buildLightTubeBrush(t, p, shell, materials) {
-  const [x, y] = lightTubeXY(t, p, shell);
+  const [x, y] = lidFeatureXY(t[0], t[1], t[10] || "yappCoordPCB", t[11] === true, p, shell);
   const lens = Math.max(t[7] || 0, 0);
   // lensThickness covering the whole lid plane leaves no hole at all.
   if (p.lidPlaneThickness - lens <= 0) return null;
@@ -1123,23 +1122,236 @@ function buildLightTubeBrush(t, p, shell, materials) {
   return brush;
 }
 
-// Push buttons: cap sticking above the lid.
-function addPushButtons(group, p, shell, buttons) {
-  const pcb = getPCB(p, shell);
-  for (const b of buttons || []) {
-    const [posx, posy, capL, capW, capR, above, , , , , shape] = b;
-    const h = Math.max(above, 1);
-    let geo;
-    if (shape === "circle") {
-      const r = Math.max(capR, capL / 2);
-      geo = new THREE.CylinderGeometry(r, r, h, 24);
+// Push-button shape resolution (issue #197): the manual stores short names
+// ("rectangle", "circle", ...), generator arrays carry the yapp* sentinels
+// or names. Returns the canonical short name; anything unknown falls back
+// to yappRectangle, as the generator's getShapeWithDefault does
+// (YAPPgenerator_v3.scad:5727-5733).
+function buttonShapeName(b) {
+  const v = b[10];
+  if (typeof v === "number") {
+    if (v === C.yappCircle) return "circle";
+    if (v === C.yappPolygon) return "polygon";
+    if (v === C.yappRoundedRect) return "roundedRect";
+    if (v === C.yappCircleWithFlats) return "circleWithFlats";
+    if (v === C.yappCircleWithKey) return "circleWithKey";
+    return "rectangle";
+  }
+  if (typeof v === "string") {
+    const bare = v.startsWith("yapp") ? v.slice(4) : v;
+    const key = bare.charAt(0).toLowerCase() + bare.slice(1);
+    if (["rectangle", "circle", "polygon", "roundedRect",
+         "circleWithFlats", "circleWithKey"].includes(key)) return key;
+  }
+  return "rectangle";
+}
+
+// Centered extruded prism for a push-button outline (issue #197). Width =
+// capLength, Length = capWidth; the circle shapes use the radius only, as
+// generateShape does (YAPPgenerator_v3.scad:4592). `expand` grows the
+// outline, mirroring the generator's offset() for the cup outer solid
+// (expand = buttonWall). The result spans z = 0 .. depth, centered on the
+// origin in XY; the button's angle rotation is applied by the caller.
+function buttonPrism(shapeName, capL, capW, capR, polygonText, depth, expand = 0) {
+  const w = Math.max(capL, 0.1) + 2 * expand;
+  const l = Math.max(capW, 0.1) + 2 * expand;
+  const r = Math.max(capR, 0.05) + expand;
+  let shape;
+  let cx = 0, cy = 0; // centre offset for corner-anchored shapes
+  if (shapeName === "circle") {
+    shape = new THREE.Shape();
+    shape.absarc(0, 0, r, 0, Math.PI * 2, false);
+  } else if (shapeName === "roundedRect") {
+    shape = roundedRectPath(new THREE.Shape(), w, l, Math.min(r, w / 2, l / 2));
+  } else if (shapeName === "circleWithFlats") {
+    // Flats spaced Width apart on a circle of Radius (issue #183 helpers).
+    shape = circleWithFlatsShape(r, w);
+    cx = r; cy = r;
+  } else if (shapeName === "circleWithKey") {
+    shape = circleWithKeyShape(r, w, l);
+    cx = r; cy = r;
+  } else if (shapeName === "polygon") {
+    // Points are normalized to about -0.5..0.5 and scaled by the extent,
+    // as for cutouts (cutoutShape); they are already centered.
+    const pts = parsePolygonDef(polygonText);
+    shape = new THREE.Shape();
+    if (pts) {
+      shape.moveTo(pts[0][0] * w, pts[0][1] * l);
+      for (let i = 1; i < pts.length; i++) shape.lineTo(pts[i][0] * w, pts[i][1] * l);
     } else {
-      geo = new THREE.BoxGeometry(capL, capW, h);
+      shape.moveTo(-w / 2, -l / 2);
+      shape.lineTo(w / 2, -l / 2);
+      shape.lineTo(w / 2, l / 2);
+      shape.lineTo(-w / 2, l / 2);
     }
-    const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x44aa44 }));
-    mesh.position.set(pcb.x + posx, pcb.y + posy, shell.shellHeight + h / 2);
-    if (shape === "circle") mesh.rotation.x = Math.PI / 2;
-    group.add(mesh);
+    shape.closePath();
+  } else {
+    // yappRectangle and fallback.
+    shape = new THREE.Shape();
+    shape.moveTo(-w / 2, -l / 2);
+    shape.lineTo(w / 2, -l / 2);
+    shape.lineTo(w / 2, l / 2);
+    shape.lineTo(-w / 2, l / 2);
+    shape.closePath();
+  }
+  const geo = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false, curveSegments: 16 });
+  if (cx || cy) geo.translate(-cx, -cy, 0);
+  return geo;
+}
+
+// CSG brush for the push-button hole through the lid (issue #197): the
+// generator's buttonCutout (YAPPgenerator_v3.scad:2780-2813) pierces the
+// lid plane with the cap shape plus buttonSlack on width/length and
+// buttonSlack on the radius.
+function buildPushButtonBrush(b, p, shell, materials) {
+  const [x, y] = lidFeatureXY(b[0] || 0, b[1] || 0, b[17] || "yappCoordPCB",
+                              b[18] === true, p, shell);
+  const slack = b[15] > 0 ? b[15] : 0.25;
+  const depth = p.lidPlaneThickness + 0.08;
+  const geo = buttonPrism(buttonShapeName(b), b[2], b[3], b[4], b[21], depth, slack);
+  geo.rotateZ((b[11] || 0) * Math.PI / 180);
+  geo.translate(x, y, shell.shellHeight - p.lidPlaneThickness - 0.04);
+  const brush = new Brush(geo, materials.cut);
+  brush.updateMatrixWorld();
+  return brush;
+}
+
+// Push buttons (issue #197): the cap above the lid plus the assembly that
+// extends through the lid into the inside of the box, mirroring the
+// generator's buildButtons (YAPPgenerator_v3.scad:2818-3024): the lid
+// carries a hollow cup and a pole-holder tube hanging below the lid plane
+// (preCuts branch); the cap plate sits in the lid hole with a pole reaching
+// down towards the switch (makeSwitchExtender). Simplifications compared to
+// the generator: fillets (p12 / n(c)) are not drawn and non-rectangular
+// outlines are approximated (the cup outer solid's offset() is a uniform
+// grow). The switch body itself is drawn on the PCB by addSwitchBodies.
+function addPushButtons(group, p, shell, buttons, evaluator) {
+  const lidBottom = shell.shellHeight - p.lidPlaneThickness;
+  const capMat = new THREE.MeshStandardMaterial({ color: 0x44aa44 });
+  const poleMat = new THREE.MeshStandardMaterial({ color: 0xd78b3a });
+  // Cup and pole holder are one printed part (they hang together from the
+  // lid), so the CSG result gets a single material.
+  const cupMat = new THREE.MeshStandardMaterial({ color: 0x888888 });
+  for (const b of buttons || []) {
+    const [x, y] = lidFeatureXY(b[0] || 0, b[1] || 0, b[17] || "yappCoordPCB",
+                                b[18] === true, p, shell);
+    // Defaults follow the generator's globals (buttonWall 2.0,
+    // buttonPlateThickness 2.5, buttonSlack 0.25, snapSlack 0.05); the
+    // manual treats 0 as "use the default" (yappState.js layout comment).
+    const wall = b[13] > 0 ? b[13] : 2.0;
+    const plateT = b[14] > 0 ? b[14] : 2.5;
+    const slack = b[15] > 0 ? b[15] : 0.25;
+    const aboveLid = b[5] || 0;
+    const swHeight = b[6] || 0;
+    const swTravel = Math.max(b[7] || 0, 0.5);
+    const pDiam = b[8] || 0;
+    const shapeName = buttonShapeName(b);
+    const capL = b[2] || 0;
+    const capW = b[3] || 0;
+    const capR = b[4] || 0;
+
+    // Generator formulas (buildButtons):
+    const cupExtra = aboveLid < 0 ? -aboveLid : 0;
+    const toTop = b[9] > 0 ? b[9] : resolveStandoffHeight(p, shell) + p.pcbThickness;
+    const pcbTop2Lid = (p.baseWallHeight + p.lidWallHeight) - toTop;
+    const cupDepth = cupExtra + swTravel + slack * 2;
+    const buttonTop2Lid = pcbTop2Lid - swHeight;
+    const holderLength = buttonTop2Lid - cupDepth - wall - plateT - slack;
+    const poleLen = buttonTop2Lid - 0.5 - cupExtra; // extHeight
+
+    // Cap plate: spans the lid plane plus capAboveLid, sitting in the lid
+    // hole (makeSwitchExtender: cap dimensions minus buttonSlack).
+    const capT = p.lidPlaneThickness + Math.max(aboveLid, 0);
+    const capGeo = buttonPrism(shapeName, capL - slack, capW - slack, capR, b[21], capT);
+    capGeo.rotateZ((b[11] || 0) * Math.PI / 180);
+    capGeo.translate(x, y, lidBottom);
+    group.add(new THREE.Mesh(capGeo, capMat));
+
+    // Pole from the cap down towards the switch (makeSwitchExtender pole:
+    // diameter poleDiameter minus buttonSlack).
+    const poleD = pDiam - slack;
+    if (poleD > 0.05 && poleLen > 0.05) {
+      const poleGeo = new THREE.CylinderGeometry(poleD / 2, poleD / 2, poleLen, 20);
+      poleGeo.rotateX(Math.PI / 2);
+      poleGeo.translate(x, y, lidBottom - poleLen / 2);
+      group.add(new THREE.Mesh(poleGeo, poleMat));
+    }
+
+    // Cup and pole holder below the lid plane: the outer solid (cup prism
+    // plus holder cylinder) minus the cup cavity and the holder bore, as
+    // the generator's difference() does. The bore reaches into the cup
+    // bottom so the pole path stays open (buildButtons preCuts branch).
+    const holderD = pDiam > 0.05 && holderLength > 0.05;
+    if (cupDepth > 0.05 || holderD) {
+      const cupOuter = buttonPrism(shapeName, capL, capW, capR, b[21],
+                                   Math.max(cupDepth, 0.05) + wall, wall);
+      cupOuter.rotateZ((b[11] || 0) * Math.PI / 180);
+      cupOuter.translate(x, y, lidBottom - Math.max(cupDepth, 0.05) - wall);
+      let outerGeo = cupOuter;
+      let holderZ = 0;
+      if (holderD) {
+        // The cylinder overlaps the cup bottom slightly (like the
+        // generator's +0.02 overshoot) so the union stays a solid body.
+        holderZ = lidBottom - Math.max(cupDepth, 0.05) - wall - holderLength / 2;
+        const holderGeo = new THREE.CylinderGeometry((pDiam + slack + wall) / 2,
+          (pDiam + slack + wall) / 2, holderLength + 0.06, 20);
+        holderGeo.rotateX(Math.PI / 2);
+        holderGeo.translate(x, y, holderZ + 0.03);
+        const cupBrush = new Brush(cupOuter, cupMat);
+        const holderBrush = new Brush(holderGeo, cupMat);
+        cupBrush.updateMatrixWorld();
+        holderBrush.updateMatrixWorld();
+        outerGeo = evaluator.evaluate(cupBrush, holderBrush, ADDITION).geometry;
+      }
+      const cavityGeo = buttonPrism(shapeName, capL, capW, capR, b[21],
+                                    Math.max(cupDepth, 0.05) + 0.04, slack);
+      cavityGeo.rotateZ((b[11] || 0) * Math.PI / 180);
+      cavityGeo.translate(x, y, lidBottom - Math.max(cupDepth, 0.05));
+      const outerBrush = new Brush(outerGeo, cupMat);
+      const cavityBrush = new Brush(cavityGeo, cupMat);
+      outerBrush.updateMatrixWorld();
+      cavityBrush.updateMatrixWorld();
+      let res = evaluator.evaluate(outerBrush, cavityBrush, SUBTRACTION);
+      if (holderD) {
+        const boreGeo = new THREE.CylinderGeometry((pDiam + slack * 2) / 2,
+          (pDiam + slack * 2) / 2, holderLength + wall + 0.08, 20);
+        boreGeo.rotateX(Math.PI / 2);
+        boreGeo.translate(x, y, holderZ);
+        const boreBrush = new Brush(boreGeo, cupMat);
+        boreBrush.updateMatrixWorld();
+        res = evaluator.evaluate(new Brush(res.geometry, cupMat), boreBrush, SUBTRACTION);
+      }
+      group.add(new THREE.Mesh(res.geometry, cupMat));
+    }
+  }
+}
+
+// Switch body references on the PCB (issue #197): the generator's
+// drawSwitchOnPCB (YAPPgenerator_v3.scad:5327-5359, preview only via
+// showSwitches) draws a 5 x 5 cube of height switchHeight - travel plus a
+// travel indicator cylinder on top. The position uses raw PCB coordinates
+// (the generator does not apply the n(a) coordinate system here) and the
+// body sits basePlaneThickness above the PCB bottom, as in the generator.
+function addSwitchBodies(group, p, shell, buttons) {
+  const pcb = getPCB(p, shell);
+  const z0 = pcb.z - p.pcbThickness + p.basePlaneThickness;
+  for (const b of buttons || []) {
+    const swHeight = b[6] || 0;
+    if (swHeight <= 0) continue;
+    const travel = Math.min(b[7] || 0, 0.5);
+    const bodyH = Math.max(swHeight - travel, 0.1);
+    const body = new THREE.Mesh(new THREE.BoxGeometry(5, 5, bodyH),
+      new THREE.MeshStandardMaterial({ color: 0x333333 }));
+    body.position.set(pcb.x + (b[0] || 0), pcb.y + (b[1] || 0), z0 + bodyH / 2);
+    group.add(body);
+    if (travel > 0.05) {
+      const indicator = new THREE.Mesh(new THREE.CylinderGeometry(2, 2, travel, 16),
+        new THREE.MeshStandardMaterial({ color: 0xdddddd }));
+      indicator.position.set(pcb.x + (b[0] || 0), pcb.y + (b[1] || 0),
+        z0 + swHeight - travel / 2);
+      indicator.rotation.x = Math.PI / 2;
+      group.add(indicator);
+    }
   }
 }
 
@@ -1538,14 +1750,18 @@ export function buildBoxPreview(state, options = {}) {
   const baseBrushes = sideBrushes.concat((state.cutoutsBase || [])
     .map(item => buildCutoutBrush(item, "base", p, shell, materials, evaluator))
     .filter(Boolean));
-  // Light-tube holes pierce the lid plane (issue #196); they are lid-only,
-  // like the generator's lightTubeCutout.
+  // Light-tube holes (issue #196) and push-button holes (issue #197) pierce
+  // the lid plane; they are lid-only, like the generator's lightTubeCutout
+  // and buttonCutout.
   const lidBrushes = sideBrushes
     .concat((state.cutoutsLid || [])
       .map(item => buildCutoutBrush(item, "lid", p, shell, materials, evaluator))
       .filter(Boolean))
     .concat((state.lightTubes || [])
       .map(item => buildLightTubeBrush(item, p, shell, materials))
+      .filter(Boolean))
+    .concat((state.pushButtons || [])
+      .map(item => buildPushButtonBrush(item, p, shell, materials))
       .filter(Boolean));
 
   if (options.showBase !== false) {
@@ -1578,7 +1794,7 @@ export function buildBoxPreview(state, options = {}) {
       addCutoutToFace(lidGroup, "lid", item, p, shell, materials);
     }
     addLightTubes(lidGroup, p, shell, state.lightTubes);
-    addPushButtons(lidGroup, p, shell, state.pushButtons);
+    addPushButtons(lidGroup, p, shell, state.pushButtons, evaluator);
     addDisplayMounts(lidGroup, p, shell, state.displayMounts);
     addBoxMounts(lidGroup, p, shell, state.boxMounts, "lid");
     addImagesPlane(lidGroup, p, shell, (state.imagesPlane || []).filter(i => i[4] === "lid"));
@@ -1607,6 +1823,9 @@ export function buildBoxPreview(state, options = {}) {
     const pcb = getPCB(p, shell);
     pcbMesh.position.set(pcb.x + p.pcbLength / 2, pcb.y + p.pcbWidth / 2, pcb.z - p.pcbThickness / 2);
     group.add(pcbMesh);
+    // Switch body references sit on the PCB (issue #197), like the
+    // generator's showSwitches/drawSwitchOnPCB preview.
+    addSwitchBodies(group, p, shell, state.pushButtons);
   }
 
   // Axis rulers at the origin corner, independent of the part checkboxes.

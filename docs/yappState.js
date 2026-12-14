@@ -1,4 +1,4 @@
-// fileVersion: [16] - 14-12-2026 - 21:09
+// fileVersion: [17] - 14-12-2026 - 22:47
 // Central state for the YAPP_Box interactive manual.
 // Mirrors the parameter names and defaults of YAPP_Template_v3.scad.
 
@@ -111,8 +111,8 @@ export const boxStyles = [
 
 // Default box parameters live in yappStateDefaults.js so "Reset to defaults"
 // can rebuild a fresh copy; re-exported here for existing importers.
-export { defaultBoxParams } from "./yappStateDefaults.js?v=22";
-import { defaultBoxParams, defaultState } from "./yappStateDefaults.js?v=22";
+export { defaultBoxParams } from "./yappStateDefaults.js?v=23";
+import { defaultBoxParams, defaultState } from "./yappStateDefaults.js?v=23";
 
 // Derived shell dimensions, same formulas as YAPPgenerator_v3.scad.
 export function computeShell(p) {
@@ -174,8 +174,19 @@ export function getPCB(p, shell) {
 //                  manual; issue #196)
 //   pushButtons:  [posx, posy, capLength, capWidth, capRadius, capAboveLid,
 //                  switchHeight, switchTravel, poleDiameter, heightToTopOfPcb,
-//                  shape]               (heightToTopOfPcb 0 = standoffHeight +
-//                  pcbThickness)
+//                  shape, angle, filletRadius, buttonWall, buttonPlateThickness,
+//                  buttonSlack, snapSlack, coordSystem, altOrigin, noFillet,
+//                  pcbName, polygonDef]
+//                  (heightToTopOfPcb 0 = standoffHeight + pcbThickness;
+//                  shape = "rectangle" | "circle" | "polygon" | "roundedRect" |
+//                  "circleWithFlats" | "circleWithKey" (issue #197);
+//                  filletRadius 0 = auto; buttonWall / buttonPlateThickness /
+//                  buttonSlack 0 = generator default 2.0 / 2.5 / 0.25;
+//                  snapSlack 0 = 0.05; coordSystem = n(a) "yappCoordPCB" |
+//                  "yappCoordBox" | "yappCoordBoxInside"; altOrigin = n(b)
+//                  yappAltOrigin (Top/Back/Right faces only); noFillet = n(c)
+//                  yappNoFillet; pcbName = n(d), "Main" in the single-PCB
+//                  manual; polygonDef = yappPolygon points text field)
 //   connectors:   [posx, posy, standHeight, screwDiameter, screwHeadDiameter,
 //                  insertDiameter, outsideDiameter, insertDepth, pcbGap,
 //                  filletRadius, corner, throughLid] (insertDepth 0 = full

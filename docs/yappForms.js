@@ -1,7 +1,7 @@
-// fileVersion: [17] - 14-12-2026 - 21:09
+// fileVersion: [18] - 14-12-2026 - 22:47
 // Form builders for the interactive manual pages.
 
-import { state, updateBoxParam, defaultBoxParams, shapeNames, faceNames, yappConstants, notify, boxMountFaces } from "./yappState.js?v=22";
+import { state, updateBoxParam, defaultBoxParams, shapeNames, faceNames, yappConstants, notify, boxMountFaces } from "./yappState.js?v=23";
 
 const C = yappConstants;
 
@@ -440,10 +440,16 @@ const planeOptions = [...faceOptions,
   { value: "base", label: "yappBase" },
 ];
 
-const shapeOptions = [
+// Shape options for the pushButtons array (issue #197): the generator's
+// shape set for buttons (YAPPgenerator_v3.scad:757-758). The manual stores
+// the short names; the export maps them to the yapp* sentinels.
+const pushButtonShapeOptions = [
   { value: "rectangle", label: "yappRectangle" },
   { value: "circle", label: "yappCircle" },
+  { value: "polygon", label: "yappPolygon" },
   { value: "roundedRect", label: "yappRoundedRect" },
+  { value: "circleWithFlats", label: "yappCircleWithFlats" },
+  { value: "circleWithKey", label: "yappCircleWithKey" },
 ];
 
 // Corner placement options for the pcbStands and connectors arrays
@@ -520,9 +526,14 @@ export const featureEditors = [
   },
   {
     arrayName: "pushButtons", title: "PushButtons",
+    // Element layout follows the generator's positional parameters p(0)-p(16);
+    // the named arguments n(a)-n(d) are stored as extra fields after them
+    // (issue #197): coordSystem (string), altOrigin, noFillet and pcbName as
+    // boolean/string fields, plus a manual-only polygonDef text field (the
+    // generator's [yappPolygonDef, points] named argument, as for cutouts).
     fields: [
-      { label: "Position X", index: 0, type: "number" },
-      { label: "Position Y", index: 1, type: "number" },
+      { label: "Position X (p0)", index: 0, type: "number" },
+      { label: "Position Y (p1)", index: 1, type: "number" },
       { label: "Cap length (p2)", index: 2, type: "number" },
       { label: "Cap width (p3)", index: 3, type: "number" },
       { label: "Cap radius (p4)", index: 4, type: "number" },
@@ -531,9 +542,25 @@ export const featureEditors = [
       { label: "Switch travel (p7)", index: 7, type: "number" },
       { label: "Pole diameter (p8)", index: 8, type: "number" },
       { label: "Height to top of PCB (p9, 0 = standoffHeight + pcbThickness)", index: 9, type: "number" },
-      { label: "Shape (p10)", index: 10, type: "select", options: shapeOptions },
+      { label: "Shape (p10)", index: 10, type: "select", options: pushButtonShapeOptions },
+      { label: "Angle (deg, p11)", index: 11, type: "number" },
+      { label: "Fillet radius (0 = auto) (p12)", index: 12, type: "number" },
+      { label: "Button wall (p13, default 2.0)", index: 13, type: "number" },
+      { label: "Button plate thickness (p14, default 2.5)", index: 14, type: "number" },
+      { label: "Button slack (p15, default 0.25)", index: 15, type: "number" },
+      { label: "Snap slack (p16, default 0.05)", index: 16, type: "number" },
+      { label: "Coordinate system (n(a))", index: 17, type: "select", options: [
+        { value: "yappCoordPCB", label: "yappCoordPCB (default)" },
+        { value: "yappCoordBox", label: "yappCoordBox" },
+        { value: "yappCoordBoxInside", label: "yappCoordBoxInside" },
+      ] },
+      { label: "Alt origin (n(b), yappAltOrigin, Top/Back/Right only)", index: 18, type: "boolean" },
+      { label: "No fillet (n(c), yappNoFillet)", index: 19, type: "boolean" },
+      { label: "PCB name (n(d))", index: 20, type: "text" },
+      { label: "Polygon points (yappPolygon only)", index: 21, type: "text" },
     ],
-    makeItem: () => [10, 10, 12, 12, 2, 3, 6, 1.2, 0, 0, "rectangle"],
+    makeItem: () => [10, 10, 12, 12, 2, 3, 6, 1.2, 0, 0, "rectangle", 0, 0, 2.0, 2.5, 0.25, 0.05,
+      "yappCoordPCB", false, false, "Main", ""],
   },
   {
     arrayName: "connectors", title: "Connectors",

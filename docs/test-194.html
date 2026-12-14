@@ -129,7 +129,7 @@ const pcbY = wall + s.box.paddingLeft;
   check("export: n(d)", code.includes("yappCoordBox"));
   check("export: n(f)", code.includes("yappAltOrigin"));
   check("export: n(e)", code.includes("yappCenter"));
-  check("export: n(b)+n(c)", code.includes("[[yappMaskDef, maskHoneycomb], 1, 2, 3]"));
+  check("export: n(b)+n(c)", code.includes("[maskHoneycomb, 1, 2, 3]"));
   check("export: n(g)", code.includes('[yappPCBName, "Alt"]'));
 }
 
@@ -138,7 +138,7 @@ const pcbY = wall + s.box.paddingLeft;
   state.cutoutsFront = [[1, 2, 3, 4, 0, C.yappRectangle, 0, 0, true, "",
     undefined, undefined, undefined, undefined, "maskBars"]];
   const code = exportForPage("page-cutouts", "cutoutsFront");
-  check("export: n(b) short form", code.includes("[yappMaskDef, maskBars]"));
+  check("export: n(b) bare form", code.includes(", maskBars]"));
 }
 
 // --- 7. no cutouts: shell untouched (protects test-193 assumptions) ---

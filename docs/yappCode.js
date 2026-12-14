@@ -1,4 +1,4 @@
-// fileVersion: [8] - 14-12-2026 - 18:10
+// fileVersion: [9] - 14-12-2026 - 18:40
 // OpenSCAD code export for the interactive manual (issue #168).
 // Serializes the manual's state into the exact syntax YAPP_Template_v3.scad
 // expects, so users can copy the code and paste it into their own program.
@@ -93,15 +93,18 @@ function formatCutoutItem(item) {
     const pts = parsePolygonPoints(item[9]);
     if (pts) values.push(`[yappPolygonDef, ${JSON.stringify(pts)}]`);
   }
-  // n(b)/n(c): mask definition, with offsets/rotation when non-zero.
+  // n(b)/n(c): mask definition, with offsets/rotation when non-zero. The
+  // generator's getVector/getVectorInVector read the mask variable itself
+  // (maskHoneycomb = [yappMaskDef, innerList]), so it goes in as a bare
+  // element (n(b)) or as the first sub-element of the offsets list (n(c)).
   if (item[14]) {
     const h = item[15] || 0;
     const v = item[16] || 0;
     const r = item[17] || 0;
     if (h === 0 && v === 0 && r === 0) {
-      values.push(`[yappMaskDef, ${item[14]}]`);
+      values.push(item[14]);
     } else {
-      values.push(`[[yappMaskDef, ${item[14]}], ${formatNumber(h)}, ${formatNumber(v)}, ${formatNumber(r)}]`);
+      values.push(`[${item[14]}, ${formatNumber(h)}, ${formatNumber(v)}, ${formatNumber(r)}]`);
     }
   }
   // n(g): PCB name, only when it differs from the default "Main".

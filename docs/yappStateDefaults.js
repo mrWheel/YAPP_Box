@@ -24,6 +24,7 @@ export const defaultBoxParams = {
   ridgeSlack: 0.3,
   ridgeGap: 0.5,
   roundRadius: 3.0,
+  boxType: 0, // YAPP_Template_v3.scad default: all edges rounded (issue #181)
   showSideBySide: true,
   onLidGap: 0,
   outerColor: "#c8cdd4",

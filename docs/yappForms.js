@@ -1,7 +1,7 @@
-// fileVersion: [14] - 14-12-2026 - 14:14
+// fileVersion: [15] - 14-12-2026 - 18:10
 // Form builders for the interactive manual pages.
 
-import { state, updateBoxParam, defaultBoxParams, shapeNames, faceNames, yappConstants, notify } from "./yappState.js?v=18";
+import { state, updateBoxParam, defaultBoxParams, shapeNames, faceNames, yappConstants, notify } from "./yappState.js?v=19";
 
 const C = yappConstants;
 
@@ -124,9 +124,11 @@ export function buildBoxPage(container) {
 
 // Generic array editor for cutout arrays.
 // Each item: [posX, posY, width, length, radius, shape, depth, angle,
-//             enabled, polygonDef]
+//             enabled, polygonDef, fromInside, coordSystem, altOrigin,
+//             center, maskName, hOffset, vOffset, maskRotation, pcbName]
 // polygonDef is a manual-only text field holding the yappPolygonDef point
-// list (generator n(a)); it is only used when shape = yappPolygon.
+// list (generator n(a)); it is only used when shape = yappPolygon. The
+// trailing named arguments follow the generator's n(a)-n(h) set (issue #194).
 export function buildCutoutEditor(container, arrayName, title) {
   const div = document.createElement("div");
   div.className = "array-editor";
@@ -180,6 +182,29 @@ export function buildCutoutEditor(container, arrayName, title) {
     itemDiv.append(numberRow("Angle (deg, p7)", item[7], v => { item[7] = v; notifyState(); }));
     itemDiv.append(textRow("Polygon points (yappPolygon only)", item[9] || "", v => { item[9] = v; notifyState(); }));
 
+    // Named argument n(b): mask pattern (issue #194). The cutout opening
+    // becomes shape INTERSECT mask pattern; "" = no mask.
+    itemDiv.append(selectRow("Mask (n(b))", item[14] || "",
+      [
+        { value: "", label: "none (default)" },
+        { value: "maskHoneycomb", label: "maskHoneycomb" },
+        { value: "maskHexCircles", label: "maskHexCircles" },
+        { value: "maskCircles", label: "maskCircles" },
+        { value: "maskSquares", label: "maskSquares" },
+        { value: "maskBars", label: "maskBars" },
+        { value: "maskOffsetBars", label: "maskOffsetBars" },
+      ],
+      v => { item[14] = v; notifyState(); }));
+
+    // Named argument n(c): mask grid shift/rotation (degrees).
+    itemDiv.append(numberRow("Mask h offset (n(c))", item[15] || 0, v => { item[15] = v; notifyState(); }));
+    itemDiv.append(numberRow("Mask v offset (n(c))", item[16] || 0, v => { item[16] = v; notifyState(); }));
+    itemDiv.append(numberRow("Mask rotation deg (n(c))", item[17] || 0, v => { item[17] = v; notifyState(); }));
+
+    // Named argument n(g): PCB name. The manual has a single PCB ("Main");
+    // the field is stored and exported, coordinates resolve against Main.
+    itemDiv.append(textRow("PCB name (n(g))", item[18] || "Main", v => { item[18] = v; notifyState(); }));
+
     // Named argument n(h) = yappFromInside (issue #165): the cut is made
     // from the inside of the box towards the outside, instead of the default
     // outside-to-inside cut.
@@ -199,7 +224,7 @@ export function buildCutoutEditor(container, arrayName, title) {
 
     // Named argument n(e): source coordinate system for the position
     // (generator getCoordSystem, YAPPgenerator_v3.scad:5830-5839).
-    itemDiv.append(selectRow("Coordinate system (n(e))", item[11] || "yappCoordPCB",
+    itemDiv.append(selectRow("Coordinate system (n(d))", item[11] || "yappCoordPCB",
       [
         { value: "yappCoordPCB", label: "yappCoordPCB (default)" },
         { value: "yappCoordBox", label: "yappCoordBox" },
@@ -242,7 +267,8 @@ export function buildCutoutEditor(container, arrayName, title) {
   add.textContent = "Add cutout";
   add.className = "btn-add";
   add.addEventListener("click", () => {
-    state[arrayName].push([10, 10, 10, 10, 0, C.yappRectangle, 0, 0, true, "", undefined]);
+    state[arrayName].push([10, 10, 10, 10, 0, C.yappRectangle, 0, 0, true, "",
+      undefined, undefined, undefined, undefined, "", 0, 0, 0, "Main"]);
     notify();
     buildCutoutEditor(container, arrayName, title);
   });

@@ -1,9 +1,9 @@
-// fileVersion: [7] - 14-12-2026 - 14:14
+// fileVersion: [8] - 14-12-2026 - 18:10
 // OpenSCAD code export for the interactive manual (issue #168).
 // Serializes the manual's state into the exact syntax YAPP_Template_v3.scad
 // expects, so users can copy the code and paste it into their own program.
 
-import { state, yappConstants } from "./yappState.js?v=18";
+import { state, yappConstants } from "./yappState.js?v=19";
 
 const C = yappConstants;
 
@@ -54,6 +54,67 @@ export function exportArray(name, items, length) {
   return `${name} =\n[\n${lines.join(",\n")}\n];`;
 }
 
+// Parse a polygonDef text field into a list of [x, y] pairs (same acceptance
+// rules as the manual's geometry side): JSON array of pairs, or a bare comma
+// separated point list wrapped automatically. Returns null when invalid.
+function parsePolygonPoints(text) {
+  if (!text) return null;
+  const candidate = String(text).trim();
+  for (const attempt of [candidate, "[" + candidate + "]"]) {
+    let value;
+    try {
+      value = JSON.parse(attempt);
+    } catch (e) {
+      continue;
+    }
+    if (!Array.isArray(value) || value.length < 3) continue;
+    if (!value.every(pt => Array.isArray(pt) && pt.length === 2 && pt.every(n => typeof n === "number" && isFinite(n)))) continue;
+    return value;
+  }
+  return null;
+}
+
+// Export one cutout item: positional p(0)-p(7) plus the named arguments
+// n(a)-n(h) in the forms the generator scans for (bare sentinels, [sentinel,
+// value] pairs, and the nested [yappMaskDef, def] offsets form). Trailing
+// positional zeros are trimmed; named arguments are never trimmed.
+function formatCutoutItem(item) {
+  const values = [];
+  for (let i = 0; i < 8; i++) values.push(formatValue(item[i]));
+  while (values.length > 1 && values[values.length - 1] === "0") values.pop();
+  // n(h) / n(d) / n(f) / n(e): bare sentinel tokens.
+  if (item[10] === yappConstants.yappFromInside) values.push("yappFromInside");
+  if (item[11] === "yappCoordBox") values.push("yappCoordBox");
+  if (item[11] === "yappCoordBoxInside") values.push("yappCoordBoxInside");
+  if (item[12] === yappConstants.yappAltOrigin) values.push("yappAltOrigin");
+  if (item[13] === yappConstants.yappCenter) values.push("yappCenter");
+  // n(a): polygon definition, required when shape = yappPolygon.
+  if (item[5] === yappConstants.yappPolygon) {
+    const pts = parsePolygonPoints(item[9]);
+    if (pts) values.push(`[yappPolygonDef, ${JSON.stringify(pts)}]`);
+  }
+  // n(b)/n(c): mask definition, with offsets/rotation when non-zero.
+  if (item[14]) {
+    const h = item[15] || 0;
+    const v = item[16] || 0;
+    const r = item[17] || 0;
+    if (h === 0 && v === 0 && r === 0) {
+      values.push(`[yappMaskDef, ${item[14]}]`);
+    } else {
+      values.push(`[[yappMaskDef, ${item[14]}], ${formatNumber(h)}, ${formatNumber(v)}, ${formatNumber(r)}]`);
+    }
+  }
+  // n(g): PCB name, only when it differs from the default "Main".
+  if (item[18] && item[18] !== "Main") values.push(`[yappPCBName, ${formatValue(item[18])}]`);
+  return "  [" + values.join(", ") + "]";
+}
+
+export function exportCutouts(name, items) {
+  if (!items || items.length === 0) return `${name} = [];`;
+  const lines = items.map(item => formatCutoutItem(item));
+  return `${name} =\n[\n${lines.join(",\n")}\n];`;
+}
+
 // The panel header shows the array name; the exported code itself keeps the
 // assignment form (`name = [...]`) so it pastes directly into a template.
 
@@ -83,7 +144,7 @@ export function exportForPage(pageId, cutoutArrayName) {
     case "page-box":
       return exportBoxParams();
     case "page-cutouts":
-      return exportArray(cutoutArrayName, state[cutoutArrayName], 8);
+      return exportCutouts(cutoutArrayName, state[cutoutArrayName]);
     case "page-boxmounts":
       return exportArray("boxMounts", state.boxMounts, 5);
     case "page-lighttubes":

@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Test #194</title>
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
+  "three-bvh-csg": "https://cdn.jsdelivr.net/npm/three-bvh-csg@0.0.16/src/index.js",
+  "three-mesh-bvh": "https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.7.3/src/index.js" } }
+</script>
+</head>
+<body>
+<pre id="out">RUNNING</pre>
+<script>
+window.addEventListener("error", e => {
+  document.getElementById("out").textContent = "ERROR: " + e.message + "\n" + (e.error && e.error.stack || "");
+});
+</script>
+<script type="module">
+import * as THREE from "three";
+import { defaultState } from "./yappStateDefaults.js?v=19";
+import { state, computeShell, yappConstants as C } from "./yappState.js?v=19";
+import { buildBoxPreview } from "./yappGeometry.js?v=19";
+import { buildCutoutEditor } from "./yappForms.js?v=19";
+import { exportForPage } from "./yappCode.js?v=19";
+
+const lines = [];
+let fails = 0;
+function check(name, cond, detail) {
+  lines.push(`${cond ? "PASS" : "FAIL"} ${name}${detail ? " :: " + detail : ""}`);
+  if (!cond) fails++;
+}
+function near(a, b, eps = 0.01) { return Math.abs(a - b) <= eps; }
+
+const dummyCam = new THREE.PerspectiveCamera();
+function makeRay(o, d) { const r = new THREE.Raycaster(o, d); r.camera = dummyCam; return r; }
+function visibleHits(group, ray) {
+  return ray.intersectObject(group, true).filter(h => h.object.visible);
+}
+
+const s = defaultState();
+s.box.showSideBySide = false;
+s.box.onLidGap = 0;
+const shell = computeShell(s.box);
+const wall = s.box.wallThickness;
+const pcbZ = s.box.standoffHeight + s.box.pcbThickness + s.box.basePlaneThickness;
+const pcbY = wall + s.box.paddingLeft;
+
+// --- 1. real hole: ray through the cutout centre enters the box ---
+{
+  const st = defaultState();
+  st.box.showSideBySide = false;
+  st.cutoutsFront = [[20, 10, 15, 10, 0, C.yappRectangle, 0, 0, true, ""]];
+  const g = buildBoxPreview(st, { showBase: true, showLid: false, showPcb: false });
+  const ray = makeRay(new THREE.Vector3(shell.shellLength + 10, pcbY + 27.5, pcbZ + 15), new THREE.Vector3(-1, 0, 0));
+  const hits = visibleHits(g, ray);
+  check("hole: ray enters box", hits.length > 0 && hits[0].point.x < shell.shellLength,
+    hits.length ? hits[0].point.x.toFixed(2) : "none");
+  let proud = 0;
+  g.traverse(o => {
+    if (o.isMesh && o.visible && o.material && o.material.color && o.material.color.getHex() === 0x44506a) {
+      const b = new THREE.Box3().setFromObject(o);
+      if (b.max.x > shell.shellLength + 0.01) proud++;
+    }
+  });
+  check("hole: no proud slab", proud === 0, String(proud));
+}
+
+// --- 2. mask: cell ray passes, rib ray hits the wall ---
+{
+  const st = defaultState();
+  st.box.showSideBySide = false;
+  st.cutoutsFront = [[20, 10, 30, 20, 0, C.yappRectangle, 0, 0, true, "",
+    undefined, undefined, undefined, undefined, "maskHoneycomb"]];
+  const g = buildBoxPreview(st, { showBase: true, showLid: false, showPcb: false });
+  const cx = pcbY + 35, cz = pcbZ + 20;
+  const cell = visibleHits(g, makeRay(new THREE.Vector3(shell.shellLength + 10, cx + 2.5, cz - 1.34), new THREE.Vector3(-1, 0, 0)));
+  check("mask: cell ray passes", cell.length > 0 && cell[0].point.x < shell.shellLength,
+    cell.length ? cell[0].point.x.toFixed(2) : "none");
+  const rib = visibleHits(g, makeRay(new THREE.Vector3(shell.shellLength + 10, cx, cz), new THREE.Vector3(-1, 0, 0)));
+  check("mask: rib ray hits wall", rib.length > 0 && rib[0].point.x > shell.shellLength - wall - 0.01,
+    rib.length ? rib[0].point.x.toFixed(2) : "none");
+}
+
+// --- 3. seam continuation: one opening across base and lid ---
+{
+  const st = defaultState();
+  st.box.showSideBySide = false;
+  st.cutoutsFront = [[20, -6, 15, 40, 0, C.yappRectangle, 0, 0, true, ""]];
+  const g = buildBoxPreview(st, { showBase: true, showLid: true, showPcb: false });
+  let cutGroups = 0;
+  g.traverse(o => {
+    if (o.isMesh && o.visible && Array.isArray(o.material)) {
+      for (const gr of o.geometry.groups) {
+        const m = o.material[gr.materialIndex];
+        if (m && m.color && m.color.getHex() === 0x44506a && gr.count > 0) cutGroups++;
+      }
+    }
+  });
+  check("seam: cut groups on both parts", cutGroups >= 2, String(cutGroups));
+  const seamZ = s.box.basePlaneThickness + s.box.baseWallHeight;
+  const ray = makeRay(new THREE.Vector3(shell.shellLength + 10, pcbY + 27.5, seamZ), new THREE.Vector3(-1, 0, 0));
+  const hits = visibleHits(g, ray);
+  check("seam: ray passes through seam hole", hits.length > 0 && hits[0].point.x < shell.shellLength,
+    hits.length ? hits[0].point.x.toFixed(2) : "none");
+}
+
+// --- 4. editor: Add cutout produces the 19-element default ---
+{
+  state.cutoutsFront = [];
+  const container = document.createElement("div");
+  buildCutoutEditor(container, "cutoutsFront", "t");
+  container.querySelector(".btn-add").click();
+  const item = state.cutoutsFront[0];
+  check("editor: 19-element default", Array.isArray(item) && item.length === 19, String(item && item.length));
+  check("editor: defaults", item[14] === "" && item[15] === 0 && item[18] === "Main",
+    JSON.stringify([item[14], item[15], item[18]]));
+}
+
+// --- 5. export: named args in generator-parseable form ---
+{
+  state.cutoutsFront = [[1, 2, 3, 0, 0, C.yappRectangle, 0, 0, true, "",
+    C.yappFromInside, "yappCoordBox", C.yappAltOrigin, C.yappCenter,
+    "maskHoneycomb", 1, 2, 3, "Alt"]];
+  const code = exportForPage("page-cutouts", "cutoutsFront");
+  check("export: positional kept", code.includes("[1, 2, 3"), code.slice(0, 80));
+  check("export: n(h)", code.includes("yappFromInside"));
+  check("export: n(d)", code.includes("yappCoordBox"));
+  check("export: n(f)", code.includes("yappAltOrigin"));
+  check("export: n(e)", code.includes("yappCenter"));
+  check("export: n(b)+n(c)", code.includes("[[yappMaskDef, maskHoneycomb], 1, 2, 3]"));
+  check("export: n(g)", code.includes('[yappPCBName, "Alt"]'));
+}
+
+// --- 6. export: mask without offsets uses the short form ---
+{
+  state.cutoutsFront = [[1, 2, 3, 4, 0, C.yappRectangle, 0, 0, true, "",
+    undefined, undefined, undefined, undefined, "maskBars"]];
+  const code = exportForPage("page-cutouts", "cutoutsFront");
+  check("export: n(b) short form", code.includes("[yappMaskDef, maskBars]"));
+}
+
+// --- 7. no cutouts: shell untouched (protects test-193 assumptions) ---
+{
+  const g = buildBoxPreview(defaultState(), { showBase: true, showLid: true, showPcb: false });
+  let cutGroups = 0, extrude = 0;
+  g.traverse(o => {
+    if (o.isMesh && o.visible && o.geometry && o.geometry.type === "ExtrudeGeometry") extrude++;
+    if (o.isMesh && o.visible && Array.isArray(o.material)) {
+      for (const gr of o.geometry.groups) {
+        const m = o.material[gr.materialIndex];
+        if (m && m.color && m.color.getHex() === 0x44506a && gr.count > 0) cutGroups++;
+      }
+    }
+  });
+  check("no cutouts: no cut groups", cutGroups === 0, String(cutGroups));
+  check("no cutouts: extrude geometries kept", extrude > 0, String(extrude));
+}
+
+// --- 8. wireframe smoke ---
+{
+  const st = defaultState();
+  st.cutoutsFront = [[20, 10, 15, 10, 0, C.yappRectangle, 0, 0, true, ""]];
+  const g = buildBoxPreview(st, { wireframe: true, showBase: true, showLid: false, showPcb: false });
+  let meshes = 0;
+  g.traverse(o => { if (o.isMesh && o.visible) meshes++; });
+  check("wireframe: meshes built", meshes > 0, String(meshes));
+}
+
+lines.push(fails === 0 ? "ALL PASS" : `${fails} FAILURES`);
+document.getElementById("out").textContent = lines.join("\n");
+</script>
+</body>
+</html>

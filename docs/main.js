@@ -1,14 +1,14 @@
-// fileVersion: [14] - 14-12-2026 - 14:14
+// fileVersion: [15] - 14-12-2026 - 18:10
 // Main entry point: sets up Three.js viewport, page navigation and forms.
 
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 // Nested imports carry the same ?v= cache-busting version as index.html so
 // deployments always reach the browser (issue #157).
-import { state, subscribe, computeShell, resetToDefaults, loadStateFromCookie } from "./yappState.js?v=18";
-import { buildBoxPreview } from "./yappGeometry.js?v=18";
-import { buildBoxPage, buildCutoutEditor, buildControlPage, buildFeatureEditor, featureEditors } from "./yappForms.js?v=18";
-import { exportForPage } from "./yappCode.js?v=18";
+import { state, subscribe, computeShell, resetToDefaults, loadStateFromCookie } from "./yappState.js?v=19";
+import { buildBoxPreview } from "./yappGeometry.js?v=19";
+import { buildBoxPage, buildCutoutEditor, buildControlPage, buildFeatureEditor, featureEditors } from "./yappForms.js?v=19";
+import { exportForPage } from "./yappCode.js?v=19";
 
 // --- Three.js setup ---
 const container = document.getElementById("canvasContainer");
@@ -90,6 +90,15 @@ function updatePreview() {
     showPcb: document.getElementById("chkPcb").checked,
   });
   scene.add(boxGroup);
+}
+
+// The CSG cutout evaluation (issue #194) makes a full rebuild heavier, so
+// state-driven rebuilds are debounced: typing in a numeric field no longer
+// queues one CSG pass per keystroke.
+let previewTimer = null;
+function updatePreviewDebounced() {
+  clearTimeout(previewTimer);
+  previewTimer = setTimeout(updatePreview, 120);
 }
 
 // Fit the camera to the current box (or to base + lid when shown side by
@@ -309,11 +318,11 @@ function fallbackCopy(text, done) {
 // --- Viewport controls ---
 document.getElementById("btnResetView").addEventListener("click", fitCameraToBox);
 for (const id of ["chkWireframe", "chkLid", "chkBase", "chkPcb"]) {
-  document.getElementById(id).addEventListener("change", updatePreview);
+  document.getElementById(id).addEventListener("change", updatePreviewDebounced);
 }
 
 // --- Reactivity ---
-subscribe(updatePreview);
+subscribe(updatePreviewDebounced);
 subscribe(updateCodePanel);
 
 // --- Resize ---

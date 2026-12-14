@@ -1,10 +1,10 @@
-// fileVersion: [11] - 13-12-2026 - 16:49
+// fileVersion: [12] - 14-12-2026 - 08:19
 // Simplified 3D geometry builder for the YAPP_Box preview.
 // The box is built as an assembly of opaque slabs (floor, four walls, lid)
 // so faces and contours are clearly visible against the light background.
 
 import * as THREE from "three";
-import { computeShell, getPCB, yappConstants, boxStyles } from "./yappState.js?v=17";
+import { computeShell, getPCB, yappConstants, boxStyles } from "./yappState.js?v=18";
 
 const C = yappConstants;
 
@@ -127,6 +127,68 @@ function parsePolygonDef(text) {
   return null;
 }
 
+// Circle clipped by two parallel flats spaced `width` apart (double-D).
+// Generator yappCircleWithFlats: circle(r=Radius) intersect
+// square([Width, Radius*2], center=true) (YAPPgenerator_v3.scad:4665-4675);
+// Length is ignored by the generator, the flats are spaced Width apart.
+// Corner-anchored: the circle centre sits at (r, r).
+function circleWithFlatsShape(r, width) {
+  const a = Math.min(width / 2, r); // half-spacing; >= r means no clipping
+  const s = new THREE.Shape();
+  if (a >= r - 0.001) {
+    s.absarc(r, r, r, 0, Math.PI * 2, false);
+    return s;
+  }
+  const h = Math.sqrt(r * r - a * a);
+  const phi = Math.acos(a / r);
+  s.moveTo(r + a, r - h);
+  s.lineTo(r + a, r + h);                              // right flat
+  s.absarc(r, r, r, phi, Math.PI - phi, false);        // top arc
+  s.lineTo(r - a, r - h);                              // left flat
+  s.absarc(r, r, r, Math.PI + phi, Math.PI * 2 - phi, false); // bottom arc
+  s.closePath();
+  return s;
+}
+
+// Keyed circle: Width = key slot width, Length = key depth. Generator
+// yappCircleWithKey (YAPPgenerator_v3.scad:4676-4708): a chord flat sits
+// "intersect" (= sag) inside the circle edge; a negative depth adds the
+// slot outside the circle, a positive depth cuts the flat deeper into the
+// circle. Extreme Width/depth combinations are clamped so the outline stays
+// one connected shape. Corner-anchored: the circle centre sits at (r, r).
+function circleWithKeyShape(r, width, depth) {
+  const a = Math.min(width / 2, r * 0.86); // slot half-width
+  const sag = r - Math.sqrt(r * r - a * a); // generator "intersect"
+  const maxD = Math.max(r - 2 * sag - 0.05, 0.05);
+  const s = new THREE.Shape();
+  if (depth > 0) {
+    // Circle minus the slot region: a notch from the right side with its
+    // left wall at x = r - sag - depth.
+    const d = Math.min(depth, maxD);
+    const c = r - sag - d;
+    const th1 = Math.atan2(a, r - sag);
+    s.moveTo(c, r + a);
+    s.lineTo(2 * r - sag, r + a);           // notch top edge to the circle
+    s.absarc(r, r, r, th1, Math.PI * 2 - th1, false); // major arc
+    s.lineTo(c, r - a);
+    s.closePath();
+    return s;
+  }
+  // depth <= 0: the circle keeps its chord flat and the slot rectangle is
+  // added across it, extending d outside the circle.
+  const d = Math.min(-depth, maxD);
+  const hc = Math.sqrt(r * r - sag * sag);
+  const beta = Math.atan2(hc, sag);
+  s.moveTo(r - sag + d, r - a);
+  s.lineTo(r - sag + d, r + a);             // slot right edge
+  s.lineTo(r - sag, r + a);                 // slot top edge
+  s.lineTo(r - sag, r + hc);                // chord above the slot
+  s.absarc(r, r, r, Math.PI - beta, Math.PI + beta, false); // left arc
+  s.lineTo(r - sag, r - a);                 // chord below the slot
+  s.closePath();
+  return s;
+}
+
 // 2D shape for a cutout given its YAPP parameters.
 // item: [posX, posY, width, length, radius, shape, depth, angle]
 // All shapes are corner-anchored (issue #178): the geometry origin sits at
@@ -171,7 +233,15 @@ function cutoutShape(item) {
       return s;
     }
   }
-  if (shape === C.yappRoundedRect || shape === C.yappCircleWithFlats || shape === C.yappCircleWithKey) {
+  if (shape === C.yappCircleWithFlats) {
+    // Flats spaced Width apart on a circle of Radius (issue #183).
+    return circleWithFlatsShape(Math.max(r, 0.1), w);
+  }
+  if (shape === C.yappCircleWithKey) {
+    // Keyed circle: Width = slot width, Length = slot depth (issue #183).
+    return circleWithKeyShape(Math.max(r, 0.1), w, l);
+  }
+  if (shape === C.yappRoundedRect) {
     return roundedRectShape(w, l, Math.min(r, Math.min(w, l) / 2));
   }
   // yappRectangle and fallback: already corner-anchored at (0, 0).
@@ -307,8 +377,11 @@ function buildLid(p, shell, materials) {
   return group;
 }
 
-// Place a cutout marker on a face. Cutouts are drawn as thin dark slabs
-// slightly proud of the wall surface so they are clearly visible.
+// Place a cutout marker on a face. Cutouts are drawn as dark slabs slightly
+// proud of the wall surface so they are clearly visible. The slab thickness
+// follows the generator's cut depth (issue #183): depth 0 means auto (the
+// face's wall/plane thickness), otherwise abs(depth), each +0.04 so the cut
+// pierces the wall (YAPPgenerator_v3.scad:2367).
 //
 // Placement follows the generator (processFaceList and translate2Box_* in
 // YAPPgenerator_v3.scad) for the default PCB coordinate system (issue #178):
@@ -320,13 +393,20 @@ function addCutoutToFace(group, face, item, p, shell, materials) {
   const isSphere = item[5] === C.yappSphere;
   const isRing = item[5] === C.yappRing;
 
+  const faceDepth = face === "lid" ? p.lidPlaneThickness
+                  : face === "base" ? p.basePlaneThickness
+                  : p.wallThickness;
+  const markerDepth = (item[6] || 0) === 0
+    ? faceDepth + 0.04
+    : Math.abs(item[6]) + 0.04;
+
   // The sphere cutout is a 3D object, not an extruded 2D shape (issue #165).
   let geo;
   if (isSphere) {
     geo = new THREE.SphereGeometry(Math.max(item[4] || 0, 0.1), 24, 16);
   } else {
     const shape = cutoutShape(item);
-    geo = new THREE.ExtrudeGeometry(shape, { depth: 0.3, bevelEnabled: false, curveSegments: 16 });
+    geo = new THREE.ExtrudeGeometry(shape, { depth: markerDepth, bevelEnabled: false, curveSegments: 16 });
   }
 
   const mesh = new THREE.Mesh(geo, materials.cut);
@@ -350,51 +430,43 @@ function addCutoutToFace(group, face, item, p, shell, materials) {
       normal.set(1, 0, 0);
       basisX.set(0, 1, 0); // width  -> +Y (horizontal)
       basisY.set(0, 0, 1); // length -> +Z (vertical)
-      basisZ.set(1, 0, 0); // slab extrudes outward
-      anchor.copy(plane).addScaledVector(normal, 0.15);
       break;
     case "back": // plane X = 0; item[0] -> Y, item[1] -> Z
       plane.set(0, pcb.y + item[0], pcb.z + item[1]);
       normal.set(-1, 0, 0);
       basisX.set(0, 1, 0);
       basisY.set(0, 0, 1);
-      basisZ.set(1, 0, 0); // slab spans x = -0.45 .. -0.15, outside the wall
-      anchor.set(-0.45, pcb.y + item[0], pcb.z + item[1]);
       break;
     case "left": // plane Y = 0; item[0] -> X, item[1] -> Z
       plane.set(pcb.x + item[0], 0, pcb.z + item[1]);
       normal.set(0, -1, 0);
       basisX.set(1, 0, 0); // width  -> +X (horizontal)
       basisY.set(0, 0, 1); // length -> +Z (vertical)
-      basisZ.set(0, -1, 0); // slab spans y = -0.45 .. -0.15, outside the wall
-      anchor.set(pcb.x + item[0], -0.15, pcb.z + item[1]);
       break;
     case "right": // plane Y = shellWidth; item[0] -> X, item[1] -> Z
       plane.set(pcb.x + item[0], shell.shellWidth, pcb.z + item[1]);
       normal.set(0, 1, 0);
       basisX.set(1, 0, 0);
       basisY.set(0, 0, 1);
-      basisZ.set(0, -1, 0); // slab spans y = shellWidth+0.15 .. +0.45
-      anchor.set(pcb.x + item[0], shell.shellWidth + 0.45, pcb.z + item[1]);
       break;
     case "base": // plane Z = 0; item[0] -> X, item[1] -> Y, flat in XY
       plane.set(pcb.x + item[0], pcb.y + item[1], 0);
       normal.set(0, 0, -1);
       basisX.set(1, 0, 0);
       basisY.set(0, 1, 0);
-      basisZ.set(0, 0, 1); // slab spans z = -0.45 .. -0.15, below the floor
-      anchor.set(pcb.x + item[0], pcb.y + item[1], -0.45);
       break;
     case "lid": // plane Z = shellHeight; shape lies flat
       plane.set(pcb.x + item[0], pcb.y + item[1], shell.shellHeight);
       normal.set(0, 0, 1);
       basisX.set(1, 0, 0);
       basisY.set(0, 1, 0);
-      basisZ.set(0, 0, 1);
-      anchor.set(pcb.x + item[0], pcb.y + item[1], shell.shellHeight + 0.15);
       break;
   }
 
+  // The slab starts 0.15 proud of the wall surface and extrudes outward by
+  // markerDepth, so every face uses the same anchor rule.
+  basisZ.copy(normal);
+  anchor.copy(plane).addScaledVector(normal, 0.15);
   mesh.position.copy(anchor);
   if (isSphere) {
     // The sphere centre sits at the entered position on the wall plane,
@@ -414,11 +486,11 @@ function addCutoutToFace(group, face, item, p, shell, materials) {
       const cx = Math.max(item[4] || 0, 0.2);
       const barGeo = new THREE.BoxGeometry(Math.abs(item[2]), cx * 2, 0.3);
       const bar1 = new THREE.Mesh(barGeo, materials.wallOuter);
-      bar1.position.set(cx, cx, 0.46);
+      bar1.position.set(cx, cx, markerDepth + 0.16);
       mesh.add(bar1);
       if (item[2] < 0) {
         const bar2 = new THREE.Mesh(barGeo, materials.wallOuter);
-        bar2.position.set(cx, cx, 0.46);
+        bar2.position.set(cx, cx, markerDepth + 0.16);
         bar2.rotation.z = Math.PI / 2;
         mesh.add(bar2);
       }
@@ -475,7 +547,9 @@ function addLightTubes(group, p, shell, tubes) {
       const r = Math.max(len, wid) / 2 + wall;
       geo = new THREE.CylinderGeometry(r, r, p.lidPlaneThickness + 2, 24);
     } else {
-      geo = new THREE.BoxGeometry(len + 2 * wall, wid + 2 * wall, p.lidPlaneThickness + 2);
+      // Generator (buildLightTubes, YAPPgenerator_v3.scad:2756): cube X =
+      // tubeWidth + 2*wall, Y = tubeLength + 2*wall (issue #183).
+      geo = new THREE.BoxGeometry(wid + 2 * wall, len + 2 * wall, p.lidPlaneThickness + 2);
     }
     const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0xffffaa, transparent: true, opacity: 0.6 }));
     mesh.position.set(pcb.x + posx, pcb.y + posy, z);
@@ -547,7 +621,13 @@ function addPcbStands(group, p, shell, stands) {
   const pcb = getPCB(p, shell);
   for (const s of stands || []) {
     const [posx, posy, height, , diameter, , , corner] = s;
-    const h = Math.max(height || p.standoffHeight, 0.5);
+    // Generator (pcbHolders, YAPPgenerator_v3.scad:2031): p(2) defaults to
+    // standoffHeight, and a negative height measures from the inside of the
+    // lid down to the top of the PCB (doc :523-524, issue #183). A stand
+    // that resolves to zero height or less is not drawn (cylinder h <= 0).
+    const raw = height || p.standoffHeight;
+    const h = raw < 0 ? shell.shellInsideHeight - p.pcbThickness + raw : raw;
+    if (h <= 0) continue;
     const r = Math.max(diameter || p.standoffDiameter, 1) / 2;
     for (const [x, y] of cornerPositions(p, posx, posy, corner)) {
       const geo = new THREE.CylinderGeometry(r, r, h, 16);
@@ -584,17 +664,33 @@ function addLabels(group, p, shell, labels) {
     const out = depth < 0 ? 0.3 : 0.05;
     const normal = new THREE.Vector3();
     const pos = new THREE.Vector3();
-    if (plane === "lid" || plane === "base") {
-      pos.set(posA, posB, plane === "lid" ? shell.shellHeight + out : -out);
-      if (plane === "base") mesh.rotation.x = Math.PI;
+    if (plane === "lid") {
+      // Lid labels keep their in-plane rotation (YAPPgenerator_v3.scad:3084,
+      // issue #182).
+      pos.set(posA, posB, shell.shellHeight + out);
+      mesh.rotation.z = (rotation || 0) * Math.PI / 180;
+    } else if (plane === "base") {
+      // Generator (:3106-3108): base labels sit at shellWidth - label[1],
+      // rotated 180 - label[2] and mirrored. The X flip plus this in-plane
+      // rotation reproduces that frame: reading direction (cos r, -sin r)
+      // and up (-sin r, -cos r) match the generator for any rotation r.
+      pos.set(posA, shell.shellWidth - posB, -out);
+      mesh.rotation.set(Math.PI, 0, (rotation || 0) * Math.PI / 180);
     } else {
       // Vertical faces: first in-plane coordinate is the horizontal axis.
       normal.set(plane === "front" ? 1 : plane === "back" ? -1 : 0,
                  plane === "left" ? -1 : plane === "right" ? 1 : 0, 0);
       if (plane === "front" || plane === "back") {
-        pos.set(plane === "front" ? shell.shellLength + out : -out, posA, posB);
+        // Back mirrors horizontally: shellWidth - label[0] (:3158, issue #182).
+        pos.set(plane === "front" ? shell.shellLength + out : -out,
+                plane === "front" ? posA : shell.shellWidth - posA, posB);
       } else {
-        pos.set(posA, plane === "left" ? -out : shell.shellWidth + out, posB);
+        // Right mirrors horizontally: shellLength - label[0] (:3208). The
+        // generator's -1.5 Z offset on the right face (:3208, "Not sure why
+        // this is off by 1.5") is reproduced so both render identically.
+        pos.set(plane === "left" ? posA : shell.shellLength - posA,
+                plane === "left" ? -out : shell.shellWidth + out,
+                plane === "right" ? posB - 1.5 : posB);
       }
       mesh.up.set(0, 0, 1);
       mesh.position.copy(pos);

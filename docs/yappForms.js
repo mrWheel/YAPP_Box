@@ -1,7 +1,7 @@
-// fileVersion: [11] - 13-12-2026 - 16:49
+// fileVersion: [12] - 14-12-2026 - 08:19
 // Form builders for the interactive manual pages.
 
-import { state, updateBoxParam, defaultBoxParams, shapeNames, faceNames, yappConstants, notify } from "./yappState.js?v=17";
+import { state, updateBoxParam, defaultBoxParams, shapeNames, faceNames, yappConstants, notify } from "./yappState.js?v=18";
 
 const C = yappConstants;
 

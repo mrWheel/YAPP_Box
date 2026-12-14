@@ -1,4 +1,4 @@
-// fileVersion: [10] - 13-12-2026 - 16:49
+// fileVersion: [11] - 14-12-2026 - 08:19
 // Central state for the YAPP_Box interactive manual.
 // Mirrors the parameter names and defaults of YAPP_Template_v3.scad.
 
@@ -61,8 +61,8 @@ export const boxStyles = [
 
 // Default box parameters live in yappStateDefaults.js so "Reset to defaults"
 // can rebuild a fresh copy; re-exported here for existing importers.
-export { defaultBoxParams } from "./yappStateDefaults.js?v=17";
-import { defaultBoxParams, defaultState } from "./yappStateDefaults.js?v=17";
+export { defaultBoxParams } from "./yappStateDefaults.js?v=18";
+import { defaultBoxParams, defaultState } from "./yappStateDefaults.js?v=18";
 
 // Derived shell dimensions, same formulas as YAPPgenerator_v3.scad.
 export function computeShell(p) {
@@ -80,12 +80,21 @@ export function computeShell(p) {
   };
 }
 
+// A negative standoffHeight measures from the inside of the lid down to the
+// top of the PCB (generator standoffHeight(), YAPPgenerator_v3.scad:5712-5715,
+// issue #183).
+export function resolveStandoffHeight(p, shell) {
+  return p.standoffHeight < 0
+    ? shell.shellInsideHeight - p.pcbThickness + p.standoffHeight
+    : p.standoffHeight;
+}
+
 // PCB anchor helpers, same as generator.
 export function getPCB(p, shell) {
   return {
     x: p.wallThickness + p.paddingBack,
     y: p.wallThickness + p.paddingLeft,
-    z: p.standoffHeight + p.pcbThickness + p.basePlaneThickness,
+    z: resolveStandoffHeight(p, shell) + p.pcbThickness + p.basePlaneThickness,
   };
 }
 

@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Test #164</title>
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
+</script>
+</head>
+<body>
+<pre id="out">RUNNING</pre>
+<script type="module">
+import * as THREE from "three";
+import { state, computeShell, getPCB, yappConstants } from "./yappState.js?v=18";
+import { buildBoxPreview } from "./yappGeometry.js?v=18";
+
+const lines = [];
+let fails = 0;
+function check(name, cond, detail) {
+  lines.push(`${cond ? "PASS" : "FAIL"} ${name}${detail ? " :: " + detail : ""}`);
+  if (!cond) fails++;
+}
+function near(a, b, eps = 0.01) { return Math.abs(a - b) <= eps; }
+
+const p = state.box;
+p.showSideBySide = false;
+p.onLidGap = 0;
+const shell = computeShell(p);
+const C = yappConstants;
+
+for (const k of Object.keys(state)) {
+  if (Array.isArray(state[k])) state[k] = [];
+}
+
+// --- Negative standoffHeight (issue #183) ---
+// Generator standoffHeight(): negative measures from the lid inside down to
+// the top of the PCB: shellInsideHeight - pcbThickness + value.
+{
+  const saved = p.standoffHeight;
+  p.standoffHeight = saved; // positive default
+  check("getPCB z positive standoff", near(getPCB(p, shell).z,
+    saved + p.pcbThickness + p.basePlaneThickness));
+  p.standoffHeight = -5;
+  // shellInsideHeight - 5 - pcbThickness + pcbThickness + basePlaneThickness
+  check("getPCB z negative standoff", near(getPCB(p, shell).z,
+    shell.shellInsideHeight - 5 + p.basePlaneThickness),
+    String(getPCB(p, shell).z));
+  p.standoffHeight = saved;
+}
+
+// --- pcbStands negative p(2) (issue #183) ---
+function standCylinders(group) {
+  const found = [];
+  group.traverse(obj => {
+    if (obj.isMesh && obj.material.color && obj.material.color.getHex() === 0x666666) {
+      found.push(obj);
+    }
+  });
+  return found;
+}
+{
+  state.pcbStands = [[10, 10, -45, 0, 7, 2.4, 0.4, "none"]];
+  const g = buildBoxPreview(state, { showBase: true, showLid: false, showPcb: false });
+  const cyls = standCylinders(g);
+  // h = shellInsideHeight - pcbThickness - 45 = 1.4
+  check("pcbStand negative height resolved", cyls.length === 1 &&
+    near(cyls[0].geometry.parameters.height,
+      shell.shellInsideHeight - p.pcbThickness - 45),
+    cyls.length === 1 ? String(cyls[0].geometry.parameters.height) : `count ${cyls.length}`);
+  state.pcbStands = [[10, 10, -47, 0, 7, 2.4, 0.4, "none"]];
+  const g2 = buildBoxPreview(state, { showBase: true, showLid: false, showPcb: false });
+  // h = 48 - 1.6 - 47 = -0.6 -> not drawn (generator cylinder h <= 0)
+  check("pcbStand resolved <= 0 skipped", standCylinders(g2).length === 0);
+  state.pcbStands = [];
+}
+
+// --- lightTubes rectangle axes (issue #183) ---
+// Generator (:2756): cube X = tubeWidth + 2*wall, Y = tubeLength + 2*wall.
+{
+  state.lightTubes = [[10, 10, 20, 8, 1.5, 0, "rect"]];
+  const g = buildBoxPreview(state, { showBase: false, showLid: true, showPcb: false });
+  let tube = null;
+  g.traverse(obj => {
+    if (obj.isMesh && obj.material.color && obj.material.color.getHex() === 0xffffaa) tube = obj;
+  });
+  check("lightTube rect found", !!tube);
+  if (tube) {
+    check("lightTube rect X = width + 2*wall",
+      near(tube.geometry.parameters.width, 8 + 2 * 1.5),
+      String(tube.geometry.parameters.width));
+    check("lightTube rect Y = length + 2*wall",
+      near(tube.geometry.parameters.height, 20 + 2 * 1.5),
+      String(tube.geometry.parameters.height));
+  }
+  state.lightTubes = [];
+}
+
+// --- Cutout marker depth (issue #183) ---
+// Generator (:2367): depth 0 = auto (face wall/plane thickness), otherwise
+// abs(depth), each +0.04.
+function cutMarkers(group) {
+  const found = [];
+  group.traverse(obj => {
+    if (obj.isMesh && obj.material.color && obj.material.color.getHex() === 0x44506a) {
+      obj.geometry.computeBoundingBox();
+      found.push(obj);
+    }
+  });
+  return found;
+}
+{
+  state.cutoutsFront = [[0, 0, 10, 5, 0, C.yappRectangle, 0, 0, true]];
+  const g = buildBoxPreview(state, { showBase: true, showLid: false, showPcb: false });
+  const m = cutMarkers(g);
+  check("cutout marker auto depth = wall + 0.04", m.length === 1 &&
+    near(m[0].geometry.boundingBox.max.z - m[0].geometry.boundingBox.min.z,
+      p.wallThickness + 0.04),
+    m.length === 1 ? String(m[0].geometry.boundingBox.max.z - m[0].geometry.boundingBox.min.z) : `count ${m.length}`);
+  state.cutoutsFront = [[0, 0, 10, 5, 0, C.yappRectangle, 5, 0, true]];
+  const g2 = buildBoxPreview(state, { showBase: true, showLid: false, showPcb: false });
+  const m2 = cutMarkers(g2);
+  check("cutout marker explicit depth = abs(depth) + 0.04", m2.length === 1 &&
+    near(m2[0].geometry.boundingBox.max.z - m2[0].geometry.boundingBox.min.z, 5.04),
+    m2.length === 1 ? String(m2[0].geometry.boundingBox.max.z - m2[0].geometry.boundingBox.min.z) : `count ${m2.length}`);
+  state.cutoutsFront = [];
+}
+
+// --- yappCircleWithFlats shape (issue #183) ---
+// Circle clipped by flats spaced Width apart: x extent = Width, y extent =
+// 2*Radius (the square spans the full circle height).
+{
+  const R = 5, W = 6;
+  state.cutoutsFront = [[0, 0, W, 10, R, C.yappCircleWithFlats, 0, 0, true]];
+  const g = buildBoxPreview(state, { showBase: true, showLid: false, showPcb: false });
+  const m = cutMarkers(g);
+  check("flats marker found", m.length === 1);
+  if (m.length === 1) {
+    const b = m[0].geometry.boundingBox;
+    check("flats x extent = Width", near(b.max.x - b.min.x, W, 0.1),
+      String(b.max.x - b.min.x));
+    check("flats y extent = 2*Radius", near(b.max.y - b.min.y, 2 * R, 0.1),
+      String(b.max.y - b.min.y));
+  }
+  state.cutoutsFront = [];
+}
+
+// --- yappCircleWithKey shapes (issue #183) ---
+{
+  const R = 5, a = 3; // slot half-width
+  const sag = R - Math.sqrt(R * R - a * a); // 1
+  const hc = Math.sqrt(R * R - sag * sag);
+  // depth > 0: notch from the right side. The kept region reaches the
+  // circle's left edge (x = 0) and the notch top edge meets the circle at
+  // x = 2R - sag, so the x extent is 2R - sag; y extent = 2R. The notch
+  // wall sits at x = R - sag - depth.
+  state.cutoutsFront = [[0, 0, 2 * a, 2, R, C.yappCircleWithKey, 0, 0, true]];
+  const g = buildBoxPreview(state, { showBase: true, showLid: false, showPcb: false });
+  const m = cutMarkers(g);
+  check("key(+depth) marker found", m.length === 1);
+  if (m.length === 1) {
+    const b = m[0].geometry.boundingBox;
+    check("key(+depth) x extent = 2R - sag", near(b.max.x - b.min.x, 2 * R - sag, 0.1),
+      String(b.max.x - b.min.x));
+    check("key(+depth) y extent = 2*Radius", near(b.max.y - b.min.y, 2 * R, 0.1),
+      String(b.max.y - b.min.y));
+    const pos = m[0].geometry.attributes.position;
+    let notchWall = false;
+    for (let i = 0; i < pos.count; i++) {
+      if (near(pos.getX(i), R - sag - 2, 0.05) && near(pos.getY(i), R + a, 0.05)) notchWall = true;
+    }
+    check("key(+depth) notch wall at x = R - sag - depth", notchWall);
+  }
+  state.cutoutsFront = [];
+  // depth < 0: chord flat + slot added outside. The kept circle reaches
+  // x = 0 and the slot right edge is at R - sag + |depth|, so the x extent
+  // is R - sag + |depth|; the y extent is capped by the chord: 2*hc.
+  state.cutoutsFront = [[0, 0, 2 * a, -2, R, C.yappCircleWithKey, 0, 0, true]];
+  const g2 = buildBoxPreview(state, { showBase: true, showLid: false, showPcb: false });
+  const m2 = cutMarkers(g2);
+  check("key(-depth) marker found", m2.length === 1);
+  if (m2.length === 1) {
+    const b = m2[0].geometry.boundingBox;
+    check("key(-depth) x extent = R - sag + |depth|",
+      near(b.max.x - b.min.x, R - sag + 2, 0.1), String(b.max.x - b.min.x));
+    check("key(-depth) y extent = 2*chord half-height",
+      near(b.max.y - b.min.y, 2 * hc, 0.1), String(b.max.y - b.min.y));
+  }
+  state.cutoutsFront = [];
+}
+
+// --- Label mirroring and rotation (issue #182) ---
+function labelMeshes(group) {
+  const found = [];
+  group.traverse(obj => {
+    if (obj.isMesh && obj.material.type === "MeshBasicMaterial") found.push(obj);
+  });
+  return found;
+}
+{
+  // Back: mirrored horizontally (shellWidth - posA).
+  state.labelsPlane = [[30, 20, 0, -1, "back", "sans-serif", 4, "B"]];
+  const g = buildBoxPreview(state, { showBase: true, showLid: false, showPcb: false });
+  const lm = labelMeshes(g);
+  check("back label found", lm.length === 1);
+  if (lm.length === 1) {
+    check("back label y = shellWidth - posA", near(lm[0].position.y, shell.shellWidth - 30),
+      String(lm[0].position.y));
+    check("back label z = posB", near(lm[0].position.z, 20));
+  }
+  // Right: mirrored horizontally (shellLength - posA) and the generator's
+  // -1.5 Z offset (:3208).
+  state.labelsPlane = [[40, 20, 0, -1, "right", "sans-serif", 4, "R"]];
+  const g2 = buildBoxPreview(state, { showBase: true, showLid: false, showPcb: false });
+  const lm2 = labelMeshes(g2);
+  check("right label found", lm2.length === 1);
+  if (lm2.length === 1) {
+    check("right label x = shellLength - posA", near(lm2[0].position.x, shell.shellLength - 40),
+      String(lm2[0].position.x));
+    check("right label z = posB - 1.5", near(lm2[0].position.z, 18.5),
+      String(lm2[0].position.z));
+  }
+  // Front: unchanged (regression).
+  state.labelsPlane = [[30, 20, 0, -1, "front", "sans-serif", 4, "F"]];
+  const g3 = buildBoxPreview(state, { showBase: true, showLid: false, showPcb: false });
+  const lm3 = labelMeshes(g3);
+  check("front label y = posA (unchanged)", lm3.length === 1 &&
+    near(lm3[0].position.y, 30) && near(lm3[0].position.x, shell.shellLength + 0.3));
+  // Base: mirrored Y (shellWidth - posB) and rotation honoured (180 - p(2)
+  // frame: X flip plus in-plane rotation r).
+  state.labelsPlane = [[30, 20, 30, -1, "base", "sans-serif", 4, "S"]];
+  const g4 = buildBoxPreview(state, { showBase: true, showLid: false, showPcb: false });
+  const lm4 = labelMeshes(g4);
+  check("base label found", lm4.length === 1);
+  if (lm4.length === 1) {
+    check("base label y = shellWidth - posB", near(lm4[0].position.y, shell.shellWidth - 20),
+      String(lm4[0].position.y));
+    check("base label rotation.x = PI", near(lm4[0].rotation.x, Math.PI));
+    check("base label rotation.z = rotation",
+      near(lm4[0].rotation.z, 30 * Math.PI / 180), String(lm4[0].rotation.z));
+  }
+  // Lid: rotation honoured.
+  state.labelsPlane = [[30, 20, 30, -1, "lid", "sans-serif", 4, "L"]];
+  const g5 = buildBoxPreview(state, { showBase: false, showLid: true, showPcb: false });
+  const lm5 = labelMeshes(g5);
+  check("lid label found", lm5.length === 1);
+  if (lm5.length === 1) {
+    check("lid label rotation.z = rotation",
+      near(lm5[0].rotation.z, 30 * Math.PI / 180), String(lm5[0].rotation.z));
+    check("lid label y = posB", near(lm5[0].position.y, 20));
+  }
+  state.labelsPlane = [];
+}
+
+lines.push(fails === 0 ? "ALL PASS" : `${fails} FAILURES`);
+document.getElementById("out").textContent = lines.join("\n");
+</script>
+</body>
+</html>

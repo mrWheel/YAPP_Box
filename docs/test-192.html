@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Test #192</title>
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
+</script>
+</head>
+<body>
+<pre id="out">RUNNING</pre>
+<script type="module">
+import * as THREE from "three";
+import { defaultState } from "./yappStateDefaults.js?v=18";
+import { computeShell, yappConstants as C } from "./yappState.js?v=18";
+import { buildBoxPreview } from "./yappGeometry.js?v=18";
+
+const lines = [];
+let fails = 0;
+function check(name, cond, detail) {
+  lines.push(`${cond ? "PASS" : "FAIL"} ${name}${detail ? " :: " + detail : ""}`);
+  if (!cond) fails++;
+}
+function near(a, b, eps = 0.01) { return Math.abs(a - b) <= eps; }
+
+// Fresh state per block so blocks cannot leak into each other.
+function freshState() {
+  const s = defaultState();
+  s.box.showSideBySide = false;
+  s.box.onLidGap = 0;
+  return s;
+}
+const shell = computeShell(defaultState().box);
+
+// --- snapJoins: cylinder at the seam on the selected face ---
+{
+  const s = freshState();
+  s.snapJoins = [[50, 8, "front"]];
+  const g = buildBoxPreview(s, { showBase: true, showLid: false, showPcb: false });
+  const blue = [];
+  g.traverse(obj => {
+    if (obj.isMesh && obj.material.color && obj.material.color.getHex() === 0x4477cc) blue.push(obj);
+  });
+  check("snapJoins: one mesh", blue.length === 1, String(blue.length));
+  if (blue.length === 1) {
+    const b = new THREE.Box3().setFromObject(blue[0]);
+    const seamZ = s.box.basePlaneThickness + s.box.baseWallHeight;
+    check("snapJoins: z at seam", near((b.min.z + b.max.z) / 2, seamZ - s.box.wallThickness / 2, 0.2),
+      ((b.min.z + b.max.z) / 2).toFixed(2));
+    check("snapJoins: on front face", b.min.x > shell.shellLength - s.box.wallThickness - 1);
+  }
+}
+
+// --- snapJoins: yappSymmetric mirrors on the opposite side ---
+{
+  const s = freshState();
+  s.snapJoins = [[30, 8, "front", undefined, C.yappSymmetric]];
+  const g = buildBoxPreview(s, { showBase: true, showLid: false, showPcb: false });
+  const blue = [];
+  g.traverse(obj => {
+    if (obj.isMesh && obj.material.color && obj.material.color.getHex() === 0x4477cc) blue.push(obj);
+  });
+  check("snapJoins symmetric: two meshes", blue.length === 2, String(blue.length));
+  if (blue.length === 2) {
+    // Front face: the snap axis runs along Y, so the mirror shifts Y.
+    const ys = blue.map(m => {
+      const b = new THREE.Box3().setFromObject(m);
+      return (b.min.y + b.max.y) / 2;
+    });
+    check("snapJoins symmetric: mirrored position", !near(ys[0], ys[1], 1));
+  }
+}
+
+// --- imagesPlane: marker on the lid ---
+{
+  const s = freshState();
+  s.imagesPlane = [[70, 50, 0, 0.6, "lid", "image.svg", 1]];
+  const g = buildBoxPreview(s, { showBase: false, showLid: true, showPcb: false });
+  const translucent = [];
+  g.traverse(obj => {
+    if (obj.isMesh && obj.material.transparent && obj.material.color &&
+        obj.material.color.getHex() === 0x88aacc) translucent.push(obj);
+  });
+  check("imagesPlane: one marker", translucent.length === 1, String(translucent.length));
+  if (translucent.length === 1) {
+    const b = new THREE.Box3().setFromObject(translucent[0]);
+    check("imagesPlane: at entered position", near((b.min.x + b.max.x) / 2, 70, 0.5) &&
+      near((b.min.y + b.max.y) / 2, 50, 0.5));
+    check("imagesPlane: at lid height", b.max.z >= shell.shellHeight - 0.1);
+  }
+}
+
+// --- imagesPlane: raised (negative depth) sits proud of the base ---
+{
+  const s = freshState();
+  s.imagesPlane = [[70, 50, 0, -0.6, "base", "image.svg", 1]];
+  const g = buildBoxPreview(s, { showBase: true, showLid: false, showPcb: false });
+  const translucent = [];
+  g.traverse(obj => {
+    if (obj.isMesh && obj.material.transparent && obj.material.color &&
+        obj.material.color.getHex() === 0x88aacc) translucent.push(obj);
+  });
+  check("imagesPlane raised: one marker", translucent.length === 1, String(translucent.length));
+  if (translucent.length === 1) {
+    const b = new THREE.Box3().setFromObject(translucent[0]);
+    check("imagesPlane raised: below z=0", b.min.z < 0);
+  }
+}
+
+// --- displayMounts: cutout slab + four posts on the lid ---
+{
+  const s = freshState();
+  s.displayMounts = [[20, 20, 40, 30, 3, 3, 2, 0, 2, 1.6, 32, 22, 0, 0, 0, 0, 0, 0, 0]];
+  const g = buildBoxPreview(s, { showBase: false, showLid: true, showPcb: false });
+  let cutCount = 0, postCount = 0;
+  g.traverse(obj => {
+    if (obj.isMesh && obj.material.color) {
+      if (obj.material.color.getHex() === 0x44506a) cutCount++;
+      if (obj.material.color.getHex() === 0x888888) postCount++;
+    }
+  });
+  check("displayMounts: one cutout slab", cutCount === 1, String(cutCount));
+  check("displayMounts: four posts", postCount === 4, String(postCount));
+}
+
+// --- displayMounts: cutout spans at least window + 2*wall ---
+{
+  const s = freshState();
+  s.displayMounts = [[20, 20, 40, 30, 3, 3, 2, 0, 2, 1.6, 32, 22, 0, 0, 0, 0, 0, 0, 0]];
+  const g = buildBoxPreview(s, { showBase: false, showLid: true, showPcb: false });
+  let cut = null;
+  g.traverse(obj => {
+    if (obj.isMesh && obj.material.color && obj.material.color.getHex() === 0x44506a) cut = obj;
+  });
+  if (cut) {
+    const b = new THREE.Box3().setFromObject(cut);
+    // faceW = max(40 + (3-1)*-2, 32+4) = max(36, 36) = 36; faceH = max(30-4, 26) = 26
+    check("displayMounts: face width >= window+2*wall", (b.max.x - b.min.x) >= 32 + 2 * s.box.wallThickness - 0.01,
+      (b.max.x - b.min.x).toFixed(2));
+    check("displayMounts: face height >= window+2*wall", (b.max.y - b.min.y) >= 22 + 2 * s.box.wallThickness - 0.01,
+      (b.max.y - b.min.y).toFixed(2));
+  } else {
+    check("displayMounts: cutout found", false);
+  }
+}
+
+lines.push(fails === 0 ? "ALL PASS" : `${fails} FAILURES`);
+document.getElementById("out").textContent = lines.join("\n");
+</script>
+</body>
+</html>

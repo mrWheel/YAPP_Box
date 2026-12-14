@@ -1,4 +1,4 @@
-// fileVersion: [12] - 14-12-2026 - 13:40
+// fileVersion: [13] - 14-12-2026 - 14:14
 // Central state for the YAPP_Box interactive manual.
 // Mirrors the parameter names and defaults of YAPP_Template_v3.scad.
 
@@ -37,6 +37,7 @@ export const yappConstants = {
   yappBackLeft:       -30406,
   yappBackRight:      -30407,
   yappFromInside:     -30410,
+  yappSymmetric:      -30402,
 };
 
 export const shapeNames = [
@@ -153,6 +154,8 @@ function serializeState() {
     pcbStands: state.pcbStands, labelsPlane: state.labelsPlane,
     ridgeExtLeft: state.ridgeExtLeft, ridgeExtRight: state.ridgeExtRight,
     ridgeExtFront: state.ridgeExtFront, ridgeExtBack: state.ridgeExtBack,
+    snapJoins: state.snapJoins, imagesPlane: state.imagesPlane,
+    displayMounts: state.displayMounts,
   } });
 }
 

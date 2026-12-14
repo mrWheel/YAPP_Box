@@ -3,7 +3,7 @@
 //
 //  This is a box for <template>
 //
-//  Version 3.3.7 (2025-04-17)
+//  Version 3.3.8 (2025-10-24)
 //
 // This design is parameterized based on the size of a PCB.
 //
@@ -130,13 +130,13 @@ ridgeSlack          = 0.3; // Gap between the inside of the lid and the outside 
 ridgeGap            = 0.5; // Gap between the bottom of the base ridge and the bottom of the lid when assembled.
 roundRadius         = 3.0;
 
-// Box Types are 0-4 with 0 as the default
+// Box Types are 0-5 with 0 as the default
 // 0 = All edges rounded with radius (roundRadius) above
-// 1 = All edges sqrtuare
-// 2 = All edges chamfered by (roundRadius) above 
+// 1 = All edges square
+// 2 = All edges chamfered by (roundRadius) above
 // 3 = Square top and bottom edges (the ones that touch the build plate) and rounded vertical edges
 // 4 = Square top and bottom edges (the ones that touch the build plate) and chamfered vertical edges
-// 5 = Chanfered top and bottom edges (the ones that touch the build plate) and rounded vertical edges
+// 5 = Chamfered top and bottom edges (the ones that touch the build plate) and rounded vertical edges
 boxType             = 0; // Default type 0
 
 // Set the layer height of your printer
@@ -284,7 +284,7 @@ connectors   =
 //    There are 6 cutouts one for each surface:
 //      cutoutsBase (Bottom), cutoutsLid (Top), cutoutsFront, cutoutsBack, cutoutsLeft, cutoutsRight
 //-------------------------------------------------------------------
-//  Default origin = yappCoordBox: box[0,0,0]
+//  Default origin = yappCoordPCB: pcb[0,0,0]
 //
 //                        Required                Not Used        Note
 //----------------------+-----------------------+---------------+------------------------------------
@@ -459,7 +459,8 @@ lightTubes =
 //    p(13) = buttonWall            : Default = 2.0;
 //    p(14) = buttonPlateThickness  : Default= 2.5;
 //    p(15) = buttonSlack           : Default= 0.25;
-//    n(a) = { <yappCoordPCB> | yappCoordBox | yappCoordBoxInside } 
+//    p(16) = snapSlack             : Default= 0.05;
+//    n(a) = { <yappCoordPCB> | yappCoordBox | yappCoordBoxInside }
 //    n(b) = { <yappGlobalOrigin>,  yappAltOrigin }
 //    n(c) = { yappNoFillet }
 //    n(d) = [yappPCBName, "XXX"] : Specify a PCB. Defaults to [yappPCBName, "Main"]
@@ -495,6 +496,26 @@ labelsPlane =
 
 
 //===================================================================
+//  *** Images ***
+//-------------------------------------------------------------------
+//  Default origin = yappCoordBox: box[0,0,0]
+//
+//  Parameters:
+//   p(0) = posx
+//   p(1) = posy/z
+//   p(2) = rotation degrees CCW
+//   p(3) = depth : positive values go into case (Remove) negative values are raised (Add)
+//   p(4) = { yappLeft, yappRight, yappFront, yappBack, yappLid, yappBase } : plane
+//   p(5) = "image filename.svg"
+//  Optional:
+//   p(6) = Scale : Default = 1 : ratio to scale image by (making it larger or smaller)
+//-------------------------------------------------------------------
+imagesPlane =
+[
+];
+
+
+//===================================================================
 //  *** Ridge Extension ***
 //    Extension from the lid into the case for adding split opening at various heights
 //-------------------------------------------------------------------
@@ -509,7 +530,7 @@ labelsPlane =
 //   Optional:
 //    n(a) = { <yappOrigin>, yappCenter } 
 //    n(b) = { <yappCoordPCB> | yappCoordBox | yappCoordBoxInside }
-//    n(c) = { yappAltOrigin, <yappGlobalOrigin> } // Only affects Top(lid), Back and Right Faces
+//    n(c) = { <yappGlobalOrigin>, yappAltOrigin } // Only affects Top(lid), Back and Right Faces
 //    n(d) = [yappPCBName, "XXX"] : Specify a PCB. Defaults to [yappPCBName, "Main"]
 //
 // Note: Snaps should not be placed on ridge extensions as they remove the ridge to place them.
@@ -557,8 +578,9 @@ ridgeExtBack =
 // Optionl:
 //    p[15] : rotation
 //    p[16] : snapDiameter : default = pinDiameter*2
-//    p[17] : lidThickness : default = lidPlaneThickness
-//    n(a) = { <yappOrigin>, yappCenter } 
+//    p[17] : wallThickness : default = lidPlaneThickness
+//    p[18] : capSlack : default = 0
+//    n(a) = { <yappOrigin>, yappCenter }
 //    n(b) = { <yappCoordBox> | yappCoordPCB | yappCoordBoxInside }
 //    n(c) = { <yappGlobalOrigin>, yappAltOrigin } // Only affects Top(lid), Back and Right Faces
 //    n(d) = [yappPCBName, "XXX"] : Specify a PCB. Defaults to [yappPCBName, "Main"]
@@ -607,8 +629,40 @@ module hookBaseInside()
 module hookBaseOutside()
 {
   //if (printMessages) echo("hookBaseOutside() ..");
-  
-} // hookBaseInside()
+
+} // hookBaseOutside()
+
+//===========================================================
+// origin = box(0,0,0)
+module hookBaseInsidePre()
+{
+  //if (printMessages) echo("hookBaseInsidePre() ..");
+
+} // hookBaseInsidePre()
+
+//===========================================================
+// origin = box(0,0,0)
+module hookBaseOutsidePre()
+{
+  //if (printMessages) echo("hookBaseOutsidePre() ..");
+
+} // hookBaseOutsidePre()
+
+//===========================================================
+// origin = box(0,0,shellHeight)
+module hookLidInsidePre()
+{
+  //if (printMessages) echo("hookLidInsidePre() ..");
+
+} // hookLidInsidePre()
+
+//===========================================================
+// origin = box(0,0,shellHeight)
+module hookLidOutsidePre()
+{
+  //if (printMessages) echo("hookLidOutsidePre() ..");
+
+} // hookLidOutsidePre()
 
 // **********************************************************
 // **********************************************************

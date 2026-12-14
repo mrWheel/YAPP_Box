@@ -762,7 +762,7 @@ lightTubes =
 //    p(13) = buttonWall            : Default = 2.0;
 //    p(14) = buttonPlateThickness  : Default= 2.5;
 //    p(15) = buttonSlack           : Default= 0.25;
-//    p(16) = snapSlack             : Default= 0.20;
+//    p(16) = snapSlack             : Default= 0.05;
 //    n(a) = { <yappCoordPCB> | yappCoordBox | yappCoordBoxInside } 
 //    n(b) = { <yappGlobalOrigin>,  yappAltOrigin }
 //    n(c) = { yappNoFillet }
@@ -883,7 +883,7 @@ ridgeExtRight =
 //    p[16] : snapDiameter : default = pinDiameter*2
 //    p[17] : lidThickness : default = lidPlaneThickness
 
-//    p[18] : snapSlack : default = 0.05
+//    p[18] : capSlack : default = 0
 
 //    n(a) = { <yappOrigin>, yappCenter } 
 //    n(b) = { <yappCoordBox> | yappCoordPCB | yappCoordBoxInside }
@@ -5086,12 +5086,12 @@ module YAPPgenerate()
   
   sanityCheckList(pcbStands, "pcbStands", 2);
   sanityCheckList(connectors, "connectors", 7);
-  sanityCheckList(cutoutsBase, "cutoutsBase", 6, 5, [yappRectangle, yappCircle, yappPolygon, yappRoundedRect, yappCircleWithFlats, yappCircleWithKey]);
-  sanityCheckList(cutoutsBase, "cutoutsLid", 6, 5, [yappRectangle, yappCircle, yappPolygon, yappRoundedRect, yappCircleWithFlats, yappCircleWithKey]);
-  sanityCheckList(cutoutsBase, "cutoutsFront", 6, 5, [yappRectangle, yappCircle, yappPolygon, yappRoundedRect, yappCircleWithFlats, yappCircleWithKey]);
-  sanityCheckList(cutoutsBase, "cutoutsBack", 6, 5, [yappRectangle, yappCircle, yappPolygon, yappRoundedRect, yappCircleWithFlats, yappCircleWithKey]);
-  sanityCheckList(cutoutsBase, "cutoutsLeft", 6, 5, [yappRectangle, yappCircle, yappPolygon, yappRoundedRect, yappCircleWithFlats, yappCircleWithKey]);
-  sanityCheckList(cutoutsBase, "cutoutsRight", 6, 5, [yappRectangle, yappCircle, yappPolygon, yappRoundedRect, yappCircleWithFlats, yappCircleWithKey]);
+  sanityCheckList(cutoutsBase, "cutoutsBase", 6, 5, [yappRectangle, yappCircle, yappPolygon, yappRoundedRect, yappCircleWithFlats, yappCircleWithKey, yappRing, yappSphere]);
+  sanityCheckList(cutoutsLid, "cutoutsLid", 6, 5, [yappRectangle, yappCircle, yappPolygon, yappRoundedRect, yappCircleWithFlats, yappCircleWithKey, yappRing, yappSphere]);
+  sanityCheckList(cutoutsFront, "cutoutsFront", 6, 5, [yappRectangle, yappCircle, yappPolygon, yappRoundedRect, yappCircleWithFlats, yappCircleWithKey, yappRing, yappSphere]);
+  sanityCheckList(cutoutsBack, "cutoutsBack", 6, 5, [yappRectangle, yappCircle, yappPolygon, yappRoundedRect, yappCircleWithFlats, yappCircleWithKey, yappRing, yappSphere]);
+  sanityCheckList(cutoutsLeft, "cutoutsLeft", 6, 5, [yappRectangle, yappCircle, yappPolygon, yappRoundedRect, yappCircleWithFlats, yappCircleWithKey, yappRing, yappSphere]);
+  sanityCheckList(cutoutsRight, "cutoutsRight", 6, 5, [yappRectangle, yappCircle, yappPolygon, yappRoundedRect, yappCircleWithFlats, yappCircleWithKey, yappRing, yappSphere]);
   sanityCheckList(snapJoins, "snapJoins", 3, 2, [yappLeft, yappRight, yappFront, yappBack]);
   sanityCheckList(lightTubes, "lightTubes", 7, 6, [yappCircle, yappRectangle]);
   sanityCheckList(pushButtons, "pushButtons", 9);
@@ -5941,11 +5941,6 @@ module TestCoordTranslations()
     Y = translate2Box_Y (y, face, sourceCoord);
     Z = translate2Box_Y (z, face, sourceCoord);
     echo (str(getPartName(face), " sourceCoord", sourceCoord, " to Box Coord [X=" , x, ", y=", y, ", z=", z, "] -> [x=" , X, ", y=", Y, ", z=", Z, "] for PCB "));
-  }
-  module TestX2LeftOrigin(x, face)
-  {
-    X = translateX2LeftOrigin (x, face);
-    echo (str(getPartName(face), " X to LeftOrigin [" , x, "] -> [" , X, "]"));
   }
   
   TestPCB2Box(0,0,0, yappLeft, [yappCoordPCB, undef, "Main"]);

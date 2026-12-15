@@ -112,8 +112,8 @@ export const boxStyles = [
 
 // Default box parameters live in yappStateDefaults.js so "Reset to defaults"
 // can rebuild a fresh copy; re-exported here for existing importers.
-export { defaultBoxParams } from "./yappStateDefaults.js?v=25";
-import { defaultBoxParams, defaultState } from "./yappStateDefaults.js?v=25";
+export { defaultBoxParams } from "./yappStateDefaults.js?v=26";
+import { defaultBoxParams, defaultState } from "./yappStateDefaults.js?v=26";
 
 // Derived shell dimensions, same formulas as YAPPgenerator_v3.scad.
 export function computeShell(p) {

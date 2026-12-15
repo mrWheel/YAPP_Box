@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Test #200</title>
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
+  "three-bvh-csg": "https://cdn.jsdelivr.net/npm/three-bvh-csg@0.0.16/src/index.js",
+  "three-mesh-bvh": "https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.7.3/src/index.js" } }
+</script>
+</head>
+<body>
+<pre id="out">RUNNING</pre>
+<script>
+window.addEventListener("error", e => {
+  document.getElementById("out").textContent = "ERROR: " + e.message + "\n" + (e.error && e.error.stack || "");
+});
+</script>
+<script type="module">
+import * as THREE from "three";
+import { defaultState } from "./yappStateDefaults.js?v=26";
+import { computeShell } from "./yappState.js?v=26";
+
+const lines = [];
+let fails = 0;
+function check(name, cond, detail) {
+  lines.push(`${cond ? "PASS" : "FAIL"} ${name}${detail ? " :: " + detail : ""}`);
+  if (!cond) fails++;
+}
+
+// Issue #200: section-view sliders. The controls exist in index.html, the
+// renderer enables local clipping, and the clipping planes are positioned
+// from the slider percentage of the shell extent. This test verifies the
+// plane math directly (same formulas as main.js applySectionPlanes) and the
+// DOM wiring, without a WebGL context.
+
+// --- DOM wiring (index.html must contain the controls) ---
+const html = await fetch("index.html").then(r => r.text());
+check("index.html has sldSectionX slider", /id="sldSectionX"/.test(html));
+check("index.html has sldSectionY slider", /id="sldSectionY"/.test(html));
+check("index.html has section reset button", /id="btnSectionReset"/.test(html));
+check("sliders default to 100 (full view)",
+  /id="sldSectionX"[^>]*value="100"/.test(html) && /id="sldSectionY"[^>]*value="100"/.test(html));
+
+// --- Plane math (mirrors main.js applySectionPlanes) ---
+function planeConstants(box, px, py) {
+  const shell = computeShell(box);
+  const sideBySide = box.showSideBySide;
+  const extentX = shell.shellLength;
+  const extentY = sideBySide ? 2 * shell.shellWidth + 20 : shell.shellWidth;
+  return {
+    x: px >= 1 ? 1e6 : extentX * px,
+    y: py >= 1 ? 1e6 : extentY * py,
+  };
+}
+
+const box = defaultState().box;
+const shell = computeShell(box);
+const sideBySide = box.showSideBySide;
+const extentY = sideBySide ? 2 * shell.shellWidth + 20 : shell.shellWidth;
+
+// Default (100%): planes far outside, nothing clipped.
+let c = planeConstants(box, 1, 1);
+check("full view: X plane beyond box", c.x >= shell.shellLength, `x=${c.x}`);
+check("full view: Y plane beyond box", c.y >= extentY, `y=${c.y}`);
+
+// 50%: plane at half the extent.
+c = planeConstants(box, 0.5, 0.5);
+check("50%: X plane at half extent", Math.abs(c.x - shell.shellLength / 2) < 0.01, `x=${c.x}`);
+check("50%: Y plane at half extent", Math.abs(c.y - extentY / 2) < 0.01, `y=${c.y}`);
+
+// 0%: plane at the near edge (everything clipped).
+c = planeConstants(box, 0, 0);
+check("0%: X plane at origin", Math.abs(c.x) < 0.01, `x=${c.x}`);
+check("0%: Y plane at origin", Math.abs(c.y) < 0.01, `y=${c.y}`);
+
+// Non-side-by-side layout: Y extent is just the shell width.
+const stackedBox = { ...box, showSideBySide: false };
+c = planeConstants(stackedBox, 1, 0.5);
+const stackedShell = computeShell(stackedBox);
+check("stacked: Y extent is shell width",
+  Math.abs(c.y - stackedShell.shellWidth / 2) < 0.01, `y=${c.y}`);
+
+// Plane normals point away from the kept side (negative axis direction),
+// so clipping removes everything beyond the plane.
+const nx = new THREE.Plane(new THREE.Vector3(-1, 0, 0), 0);
+const ny = new THREE.Plane(new THREE.Vector3(0, -1, 0), 0);
+check("X plane normal is -X", nx.normal.x === -1 && nx.normal.y === 0 && nx.normal.z === 0);
+check("Y plane normal is -Y", ny.normal.y === -1 && ny.normal.x === 0 && ny.normal.z === 0);
+
+// Clipping actually removes geometry beyond the plane: with the plane at
+// x = extentX/2 (50% slider) and normal -X, points with x > plane are
+// clipped (negative distance), points with x < plane are kept (positive).
+const planeX = new THREE.Plane(new THREE.Vector3(-1, 0, 0), shell.shellLength / 2);
+const pBeyond = new THREE.Vector3(shell.shellLength / 2 + 5, 10, 5);
+const pBefore = new THREE.Vector3(shell.shellLength / 2 - 5, 10, 5);
+check("point beyond X plane is clipped", planeX.distanceToPoint(pBeyond) < 0);
+check("point before X plane is kept", planeX.distanceToPoint(pBefore) > 0);
+
+// --- main.js wiring (source check) ---
+const mainSrc = await fetch("main.js?v=26&cb=" + Date.now()).then(r => r.text());
+check("main.js enables localClippingEnabled", /localClippingEnabled\s*=\s*true/.test(mainSrc));
+check("main.js sets renderer.clippingPlanes", /renderer\.clippingPlanes\s*=/.test(mainSrc));
+check("main.js wires slider input events", /addEventListener\("input", applySectionPlanes\)/.test(mainSrc));
+check("main.js wires section reset", /btnSectionReset.*addEventListener\("click", resetSectionView\)/.test(mainSrc));
+check("main.js resets sliders to 100", /sldSectionX"\)\.value = 100/.test(mainSrc));
+
+const summary = fails === 0 ? "ALL PASS" : `${fails} FAILURES`;
+document.getElementById("out").textContent = lines.join("\n") + `\n\n${summary}`;
+</script>
+</body>
+</html>

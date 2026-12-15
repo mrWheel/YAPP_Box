@@ -1,4 +1,4 @@
-// fileVersion: [20] - 14-12-2026 - 23:30
+// fileVersion: [21] - 15-12-2026 - 00:03
 // Simplified 3D geometry builder for the YAPP_Box preview.
 // The box is built as an assembly of opaque slabs (floor, four walls, lid)
 // so faces and contours are clearly visible against the light background.
@@ -8,7 +8,7 @@ import * as THREE from "three";
 import { Brush, Evaluator, SUBTRACTION, INTERSECTION, ADDITION } from "three-bvh-csg";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { computeShell, getPCB, resolveStandoffHeight, yappConstants, boxStyles, boxMountFaces,
-  pcbStandHeight, pcbStandGap, pcbStandPart, pcbStandType, pcbStandCorner, pcbStandCoord } from "./yappState.js?v=24";
+  pcbStandHeight, pcbStandGap, pcbStandPart, pcbStandType, pcbStandCorner, pcbStandCoord } from "./yappState.js?v=25";
 
 const C = yappConstants;
 
@@ -1544,6 +1544,10 @@ function addPcbPushdowns(group, p, shell, stands, evaluator) {
 
 // Labels: text drawn on a canvas texture, placed on the selected plane.
 // Negative depth = raised (drawn proud of the surface), positive = flush.
+// The text colour comes from the box preview setting labelColor (issue
+// #199). Mipmaps are disabled on the texture: the label planes are small on
+// screen, and mip averaging with the transparent canvas background washed
+// the text out until it disappeared in the camera view (issue #199).
 function addLabels(group, p, shell, labels) {
   for (const l of labels || []) {
     const [posA, posB, rotation, depth, plane, font, size, text] = l;
@@ -1553,15 +1557,18 @@ function addLabels(group, p, shell, labels) {
     canvas.height = 128;
     const ctx = canvas.getContext("2d");
     ctx.font = `bold ${Math.max(Math.round(size * 8), 16)}px ${font || "sans-serif"}`;
-    ctx.fillStyle = "#22304a";
+    ctx.fillStyle = p.labelColor || "#222222";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillText(text, 128, 64);
     const w = Math.max(text.length * size * 0.6, size * 2);
     const h = size * 1.5;
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.generateMipmaps = false;
+    texture.minFilter = THREE.LinearFilter;
     const mesh = new THREE.Mesh(
       new THREE.PlaneGeometry(w, h),
-      new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(canvas), transparent: true, side: THREE.DoubleSide })
+      new THREE.MeshBasicMaterial({ map: texture, transparent: true, side: THREE.DoubleSide })
     );
 
     const out = depth < 0 ? 0.3 : 0.05;

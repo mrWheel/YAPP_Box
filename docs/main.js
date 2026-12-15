@@ -1,14 +1,14 @@
-// fileVersion: [17] - 14-12-2026 - 23:30
+// fileVersion: [18] - 15-12-2026 - 14:50
 // Main entry point: sets up Three.js viewport, page navigation and forms.
 
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 // Nested imports carry the same ?v= cache-busting version as index.html so
 // deployments always reach the browser (issue #157).
-import { state, subscribe, computeShell, resetToDefaults, loadStateFromCookie } from "./yappState.js?v=25";
-import { buildBoxPreview } from "./yappGeometry.js?v=25";
-import { buildBoxPage, buildCutoutEditor, buildControlPage, buildFeatureEditor, featureEditors } from "./yappForms.js?v=25";
-import { exportForPage } from "./yappCode.js?v=25";
+import { state, subscribe, computeShell, resetToDefaults, loadStateFromCookie } from "./yappState.js?v=26";
+import { buildBoxPreview } from "./yappGeometry.js?v=26";
+import { buildBoxPage, buildCutoutEditor, buildControlPage, buildFeatureEditor, featureEditors } from "./yappForms.js?v=26";
+import { exportForPage } from "./yappCode.js?v=26";
 
 // --- Three.js setup ---
 const container = document.getElementById("canvasContainer");
@@ -25,6 +25,10 @@ try {
   renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setSize(container.clientWidth, container.clientHeight);
   renderer.setPixelRatio(window.devicePixelRatio);
+  // Section-view clipping planes (issue #200): the renderer clips everything
+  // beyond the two planes; the planes stay far outside the box until the
+  // user drags a slider, so the default view is unaffected.
+  renderer.localClippingEnabled = true;
   container.append(renderer.domElement);
 } catch (e) {
   container.innerHTML = "<p style='color:#e6e6e6;padding:20px'>WebGL is not available in this browser. The 3D preview is disabled, but the parameter forms still work.</p>";
@@ -322,6 +326,53 @@ for (const id of ["chkWireframe", "chkLid", "chkBase", "chkPcb"]) {
   document.getElementById(id).addEventListener("change", updatePreviewDebounced);
 }
 
+// --- Section view (issue #200) ---
+// Two clipping planes cut the model along X and Y so the interior can be
+// inspected (Onshape-style cross section). The slider value is a percentage
+// of the box extent along that axis; 100% keeps the plane beyond the box
+// (full view). The planes are shared with every preview material, so moving
+// a slider clips live without a rebuild.
+const sectionPlanes = {
+  x: new THREE.Plane(new THREE.Vector3(-1, 0, 0), 1e6),
+  y: new THREE.Plane(new THREE.Vector3(0, -1, 0), 1e6),
+};
+
+function applySectionPlanes() {
+  if (!renderer) return;
+  const shell = computeShell(state.box);
+  const sideBySide = state.box.showSideBySide;
+  // Extent along each axis, measured from the box origin corner (the model
+  // spans x = 0..shellLength; y = 0..shellWidth, or up to 2*shellWidth+20
+  // when the lid is shown side by side).
+  const extentX = shell.shellLength;
+  const extentY = sideBySide ? 2 * shell.shellWidth + 20 : shell.shellWidth;
+  const px = Number(document.getElementById("sldSectionX").value) / 100;
+  const py = Number(document.getElementById("sldSectionY").value) / 100;
+  // Plane normal points away from the kept side; constant is the signed
+  // distance from the origin along the normal. value 1 -> plane far beyond
+  // the box (nothing clipped); value 0 -> plane at the near edge (everything
+  // clipped). The slider percentage maps linearly: 0% = plane at origin
+  // (all clipped), 100% = plane at the far extent (nothing clipped).
+  sectionPlanes.x.constant = px >= 1 ? 1e6 : extentX * px;
+  sectionPlanes.y.constant = py >= 1 ? 1e6 : extentY * py;
+  renderer.clippingPlanes = [sectionPlanes.x, sectionPlanes.y];
+}
+
+function resetSectionView() {
+  document.getElementById("sldSectionX").value = 100;
+  document.getElementById("sldSectionY").value = 100;
+  applySectionPlanes();
+}
+
+for (const id of ["sldSectionX", "sldSectionY"]) {
+  document.getElementById(id).addEventListener("input", applySectionPlanes);
+}
+document.getElementById("btnSectionReset").addEventListener("click", resetSectionView);
+
+// Keep the clipping planes in sync when the box size changes (the extents
+// they are positioned against are derived from the shell).
+subscribe(applySectionPlanes);
+
 // --- Reactivity ---
 subscribe(updatePreviewDebounced);
 subscribe(updateCodePanel);
@@ -342,3 +393,4 @@ showPage("page-box");
 updatePreview();
 fitCameraToBox();
 updateCodePanel();
+applySectionPlanes();

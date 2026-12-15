@@ -8,7 +8,7 @@ import * as THREE from "three";
 import { Brush, Evaluator, SUBTRACTION, INTERSECTION, ADDITION } from "three-bvh-csg";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { computeShell, getPCB, resolveStandoffHeight, yappConstants, boxStyles, boxMountFaces,
-  pcbStandHeight, pcbStandGap, pcbStandPart, pcbStandType, pcbStandCorner, pcbStandCoord } from "./yappState.js?v=25";
+  pcbStandHeight, pcbStandGap, pcbStandPart, pcbStandType, pcbStandCorner, pcbStandCoord } from "./yappState.js?v=26";
 
 const C = yappConstants;
 

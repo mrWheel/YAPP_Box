@@ -1,4 +1,4 @@
-/* fileVersion: [10] - 13-12-2026 - 16:13 */
+/* fileVersion: [11] - 15-12-2026 - 14:50 */
 * { box-sizing: border-box; }
 
 body {
@@ -198,6 +198,16 @@ body {
   background: #3d7bfd;
   color: #fff;
   cursor: pointer;
+}
+
+/* Section-view sliders (issue #200): compact range inputs in the control bar. */
+#viewportControls .section-slider {
+  gap: 6px;
+}
+
+#viewportControls .section-slider input[type="range"] {
+  width: 110px;
+  accent-color: #3d7bfd;
 }
 
 /* Sub-tab bar inside a page (one tab per face on the Cutouts page) */

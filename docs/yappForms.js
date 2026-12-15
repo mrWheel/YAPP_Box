@@ -1,7 +1,7 @@
-// fileVersion: [19] - 14-12-2026 - 23:30
+// fileVersion: [20] - 15-12-2026 - 00:03
 // Form builders for the interactive manual pages.
 
-import { state, updateBoxParam, defaultBoxParams, shapeNames, faceNames, yappConstants, notify, boxMountFaces, migratePcbStand } from "./yappState.js?v=24";
+import { state, updateBoxParam, defaultBoxParams, shapeNames, faceNames, yappConstants, notify, boxMountFaces, migratePcbStand } from "./yappState.js?v=25";
 
 const C = yappConstants;
 
@@ -749,6 +749,20 @@ const colorPalette = [
   ["Yellow", "#d7c33a"],
 ];
 
+// Palette for the text label colour (issue #199): covers the common
+// light/dark choices (white, black) plus the box palette colours.
+const labelColorPalette = [
+  ["Black", "#222222"],
+  ["White", "#f2f2f2"],
+  ["Red", "#c75450"],
+  ["Orange", "#d78b3a"],
+  ["Yellow", "#d7c33a"],
+  ["Green", "#58a55c"],
+  ["Blue", "#4f81c7"],
+  ["Purple", "#8b5cc7"],
+  ["Teal", "#3aa0a0"],
+];
+
 // Control page: preview layout and display options.
 // New options can be added here as more settings become available.
 export function buildControlPage(container) {
@@ -787,6 +801,10 @@ export function buildControlPage(container) {
     v => updateBoxParam("outerColor", v)));
   colorFs.append(selectRow("Inner colour", state.box.innerColor, colorOptions,
     v => updateBoxParam("innerColor", v)));
+  // Text label colour (issue #199): preview-only, like the box colours.
+  colorFs.append(selectRow("Label colour", state.box.labelColor,
+    labelColorPalette.map(([label, value]) => ({ value, label })),
+    v => updateBoxParam("labelColor", v)));
 
   container.append(colorFs);
 }

@@ -1,4 +1,4 @@
-// fileVersion: [1] - 13-12-2026 - 11:43
+// fileVersion: [2] - 15-12-2026 - 00:03
 // Default state for the YAPP_Box interactive manual, kept in its own module
 // so "Reset to defaults" can rebuild a fresh copy (issue #173).
 // Mirrors the parameter names and defaults of YAPP_Template_v3.scad.
@@ -29,6 +29,9 @@ export const defaultBoxParams = {
   onLidGap: 0,
   outerColor: "#c8cdd4",
   innerColor: "#4f81c7",
+  // Preview-only text label colour (issue #199). Dark by default so the
+  // labels contrast with both default box colours (light gray / blue).
+  labelColor: "#222222",
 };
 
 // A fresh copy of the complete default state: box parameters plus every

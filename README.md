@@ -4,6 +4,7 @@ Yet Another Parametric Projectbox generator
 This OpenSCAD project can be used to create extremely comprehensive and customizable project boxes/enclosures using OpenSCAD.
 
 The [complete and official documentation gitbook](https://mrwheel-docs.gitbook.io/yappgenerator_en/) explains the entire API.
+
 [Open the interactive YAPP Box manual](https://mrwheel.github.io/YAPP_Box/)
 
 You can open Issues here, but please also place them in a comment at one of the following blog posts:

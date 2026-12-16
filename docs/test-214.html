@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Test #214</title>
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
+  "three-bvh-csg": "https://cdn.jsdelivr.net/npm/three-bvh-csg@0.0.16/src/index.js",
+  "three-mesh-bvh": "https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.7.3/src/index.js" } }
+</script>
+</head>
+<body>
+<pre id="out">RUNNING</pre>
+<script>
+window.addEventListener("error", e => {
+  document.getElementById("out").textContent = "ERROR: " + e.message + "\n" + (e.error && e.error.stack || "");
+});
+</script>
+<script type="module">
+import * as THREE from "three";
+import { defaultState } from "./yappStateDefaults.js?v=27";
+import { computeShell, getPCB } from "./yappState.js?v=27";
+import { buildBoxPreview, updatePcbSectionCaps, PCB_SECTION_COLOR } from "./yappGeometry.js?v=27";
+
+const lines = [];
+let fails = 0;
+function check(name, cond, detail) {
+  lines.push(`${cond ? "PASS" : "FAIL"} ${name}${detail ? " :: " + detail : ""}`);
+  if (!cond) fails++;
+}
+function near(a, b, eps = 0.01) { return Math.abs(a - b) <= eps; }
+
+// Issue #214: the section planes cut the PCB open; the cross section gets a
+// solid cap in its own colour (copper) so the board reads as a solid slab.
+// updatePcbSectionCaps moves the two cap quads to the active cut positions.
+
+const st = defaultState();
+const shell = computeShell(st.box);
+const pcb = getPCB(st.box, shell);
+const g = buildBoxPreview(st, { showBase: true, showLid: false, showPcb: true });
+
+// --- 1. PCB board mesh keeps its single green material (test-198 regression) ---
+const boards = [];
+g.traverse(o => {
+  if (o.isMesh && o.material && o.material.color && o.material.color.getHex() === 0x1f7a33) boards.push(o);
+});
+check("pcb mesh still single green box", boards.length === 1, String(boards.length));
+
+// --- 2. caps exist, hidden by default, copper coloured ---
+const info = g.userData.pcbSection;
+check("pcbSection caps stored", !!info && !!info.capX && !!info.capY);
+check("caps hidden before any cut", info.capX.visible === false && info.capY.visible === false);
+check("cap colour is PCB_SECTION_COLOR",
+  info.capX.material.color.getHex() === PCB_SECTION_COLOR);
+check("cap colour differs from board green", PCB_SECTION_COLOR !== 0x1f7a33);
+
+// --- 3. X cut inside the board: cap sits on the plane, spans the section ---
+const midX = (pcb.x + pcb.x + st.box.pcbLength) / 2;
+updatePcbSectionCaps(g, midX, null);
+check("X cap visible on cut", info.capX.visible === true);
+check("X cap position on plane", near(info.capX.position.x, midX, 0.05) &&
+  near(info.capX.position.y, pcb.y + st.box.pcbWidth / 2) &&
+  near(info.capX.position.z, pcb.z - st.box.pcbThickness / 2),
+  info.capX.position.toArray().map(v => v.toFixed(2)).join(","));
+// After rotation.y = PI/2 the local X axis spans world Z and local Y spans
+// world Y, so scale.x = thickness and scale.y = pcbWidth.
+check("X cap spans thickness x width", near(info.capX.scale.x, st.box.pcbThickness) &&
+  near(info.capX.scale.y, st.box.pcbWidth),
+  `scale=${info.capX.scale.x.toFixed(2)},${info.capX.scale.y.toFixed(2)}`);
+check("Y cap stays hidden", info.capY.visible === false);
+
+// --- 4. cuts outside the board or null: no cap ---
+updatePcbSectionCaps(g, pcb.x + st.box.pcbLength, null);   // exactly at the far edge
+check("X cap hidden at far edge", info.capX.visible === false);
+updatePcbSectionCaps(g, pcb.x - 1, null);                  // fully clipped board
+check("X cap hidden beyond board", info.capX.visible === false);
+updatePcbSectionCaps(g, null, null);
+check("X cap hidden without cut", info.capX.visible === false);
+
+// --- 5. Y cut: cap spans length x thickness ---
+const midY = (pcb.y + pcb.y + st.box.pcbWidth) / 2;
+updatePcbSectionCaps(g, null, midY);
+check("Y cap visible on cut", info.capY.visible === true);
+check("Y cap position on plane", near(info.capY.position.y, midY, 0.05) &&
+  near(info.capY.position.x, pcb.x + st.box.pcbLength / 2),
+  info.capY.position.toArray().map(v => v.toFixed(2)).join(","));
+// After rotation.x = -PI/2 the local X axis spans world X and local Y spans
+// world Z, so scale.x = pcbLength and scale.y = thickness.
+check("Y cap spans length x thickness", near(info.capY.scale.x, st.box.pcbLength) &&
+  near(info.capY.scale.y, st.box.pcbThickness),
+  `scale=${info.capY.scale.x.toFixed(2)},${info.capY.scale.y.toFixed(2)}`);
+
+// --- 6. both cuts: both caps visible ---
+updatePcbSectionCaps(g, midX, midY);
+check("both caps visible with both cuts", info.capX.visible && info.capY.visible);
+
+// --- 7. wireframe mode: caps follow the wireframe flag ---
+const gw = buildBoxPreview(st, { wireframe: true, showPcb: true });
+check("caps wireframe in wireframe mode",
+  gw.userData.pcbSection.capX.material.wireframe === true);
+
+// --- 8. main.js wiring (source check) ---
+const mainSrc = await fetch("main.js?v=27&cb=" + Date.now()).then(r => r.text());
+check("main.js updates caps from section planes",
+  /updatePcbSectionCaps\(boxGroup, cuts\.x, cuts\.y\)/.test(mainSrc));
+check("main.js refreshes caps after rebuild",
+  /scene\.add\(boxGroup\);[\s\S]{0,160}applySectionPlanes\(\);/.test(mainSrc));
+
+const summary = fails === 0 ? "ALL PASS" : `${fails} FAILURES`;
+document.getElementById("out").textContent = lines.join("\n") + `\n\n${summary}`;
+</script>
+</body>
+</html>

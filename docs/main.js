@@ -1,14 +1,14 @@
-// fileVersion: [18] - 15-12-2026 - 14:50
+// fileVersion: [19] - 16-12-2026 11:39
 // Main entry point: sets up Three.js viewport, page navigation and forms.
 
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 // Nested imports carry the same ?v= cache-busting version as index.html so
 // deployments always reach the browser (issue #157).
-import { state, subscribe, computeShell, resetToDefaults, loadStateFromCookie } from "./yappState.js?v=26";
-import { buildBoxPreview } from "./yappGeometry.js?v=26";
-import { buildBoxPage, buildCutoutEditor, buildControlPage, buildFeatureEditor, featureEditors } from "./yappForms.js?v=26";
-import { exportForPage } from "./yappCode.js?v=26";
+import { state, subscribe, computeShell, resetToDefaults, loadStateFromCookie, updateBoxParam } from "./yappState.js?v=27";
+import { buildBoxPreview, updatePcbSectionCaps } from "./yappGeometry.js?v=27";
+import { buildBoxPage, buildCutoutEditor, buildControlPage, buildFeatureEditor, featureEditors } from "./yappForms.js?v=27";
+import { exportForPage } from "./yappCode.js?v=27";
 
 // --- Three.js setup ---
 const container = document.getElementById("canvasContainer");
@@ -94,6 +94,8 @@ function updatePreview() {
     showPcb: document.getElementById("chkPcb").checked,
   });
   scene.add(boxGroup);
+  // Position the PCB section caps on the fresh group (issue #214).
+  applySectionPlanes();
 }
 
 // The CSG cutout evaluation (issue #194) makes a full rebuild heavier, so
@@ -274,6 +276,7 @@ globalReset.className = "btn-add";
 globalReset.addEventListener("click", () => {
   resetToDefaults();
   rebuildAllPages();
+  syncViewportControls();
 });
 document.getElementById("pageNav").append(globalReset);
 
@@ -326,6 +329,25 @@ for (const id of ["chkWireframe", "chkLid", "chkBase", "chkPcb"]) {
   document.getElementById(id).addEventListener("change", updatePreviewDebounced);
 }
 
+// Preview layout controls live in the camera view window (issue #215):
+// side-by-side placement and the on-lid gap only affect the 3D preview and
+// are skipped in the generated OpenSCAD code.
+const chkSideBySide = document.getElementById("chkSideBySide");
+const numOnLidGap = document.getElementById("numOnLidGap");
+
+function syncViewportControls() {
+  chkSideBySide.checked = state.box.showSideBySide;
+  numOnLidGap.value = state.box.onLidGap;
+  // The gap only applies while the lid is stacked on top of the base.
+  numOnLidGap.disabled = chkSideBySide.checked;
+}
+
+chkSideBySide.addEventListener("change", () => {
+  updateBoxParam("showSideBySide", chkSideBySide.checked);
+  syncViewportControls();
+});
+numOnLidGap.addEventListener("change", () => updateBoxParam("onLidGap", Number(numOnLidGap.value)));
+
 // --- Section view (issue #200) ---
 // Two clipping planes cut the model along X and Y so the interior can be
 // inspected (Onshape-style cross section). The slider value is a percentage
@@ -337,25 +359,36 @@ const sectionPlanes = {
   y: new THREE.Plane(new THREE.Vector3(0, -1, 0), 1e6),
 };
 
-function applySectionPlanes() {
-  if (!renderer) return;
+// Absolute cut coordinates of the section planes, or null per axis when the
+// slider sits at 100% (plane far beyond the box). Extents are measured from
+// the box origin corner (the model spans x = 0..shellLength; y = 0..shellWidth,
+// or up to 2*shellWidth+20 when the lid is shown side by side). The slider
+// percentage maps linearly: 0% = plane at origin (all clipped), 100% = plane
+// at the far extent (nothing clipped).
+function currentSectionCuts() {
   const shell = computeShell(state.box);
   const sideBySide = state.box.showSideBySide;
-  // Extent along each axis, measured from the box origin corner (the model
-  // spans x = 0..shellLength; y = 0..shellWidth, or up to 2*shellWidth+20
-  // when the lid is shown side by side).
   const extentX = shell.shellLength;
   const extentY = sideBySide ? 2 * shell.shellWidth + 20 : shell.shellWidth;
   const px = Number(document.getElementById("sldSectionX").value) / 100;
   const py = Number(document.getElementById("sldSectionY").value) / 100;
+  return {
+    x: px >= 1 ? null : extentX * px,
+    y: py >= 1 ? null : extentY * py,
+  };
+}
+
+function applySectionPlanes() {
+  if (!renderer) return;
+  const cuts = currentSectionCuts();
   // Plane normal points away from the kept side; constant is the signed
-  // distance from the origin along the normal. value 1 -> plane far beyond
-  // the box (nothing clipped); value 0 -> plane at the near edge (everything
-  // clipped). The slider percentage maps linearly: 0% = plane at origin
-  // (all clipped), 100% = plane at the far extent (nothing clipped).
-  sectionPlanes.x.constant = px >= 1 ? 1e6 : extentX * px;
-  sectionPlanes.y.constant = py >= 1 ? 1e6 : extentY * py;
+  // distance from the origin along the normal. null -> plane far beyond the
+  // box (nothing clipped); a value -> plane at the cut position.
+  sectionPlanes.x.constant = cuts.x === null ? 1e6 : cuts.x;
+  sectionPlanes.y.constant = cuts.y === null ? 1e6 : cuts.y;
   renderer.clippingPlanes = [sectionPlanes.x, sectionPlanes.y];
+  // The PCB cross section gets a solid cap in its own colour (issue #214).
+  updatePcbSectionCaps(boxGroup, cuts.x, cuts.y);
 }
 
 function resetSectionView() {
@@ -389,6 +422,7 @@ window.addEventListener("resize", () => {
 // from it so the page reload shows all previously entered data (issue #173).
 loadStateFromCookie();
 rebuildAllPages();
+syncViewportControls();
 showPage("page-box");
 updatePreview();
 fitCameraToBox();

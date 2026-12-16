@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Test #215</title>
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
+  "three-bvh-csg": "https://cdn.jsdelivr.net/npm/three-bvh-csg@0.0.16/src/index.js",
+  "three-mesh-bvh": "https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.7.3/src/index.js" } }
+</script>
+</head>
+<body>
+<pre id="out">RUNNING</pre>
+<script>
+window.addEventListener("error", e => {
+  document.getElementById("out").textContent = "ERROR: " + e.message + "\n" + (e.error && e.error.stack || "");
+});
+</script>
+<script type="module">
+import { state, updateBoxParam } from "./yappState.js?v=27";
+import { buildControlPage } from "./yappForms.js?v=27";
+
+const lines = [];
+let fails = 0;
+function check(name, cond, detail) {
+  lines.push(`${cond ? "PASS" : "FAIL"} ${name}${detail ? " :: " + detail : ""}`);
+  if (!cond) fails++;
+}
+
+// Issue #215: "Show side by side" and "On-lid gap" moved from the Control
+// page into the camera view window (#viewportControls in index.html).
+
+// --- DOM: the controls live in the viewport bar ---
+const html = await fetch("index.html").then(r => r.text());
+check("index.html has chkSideBySide", /id="chkSideBySide"/.test(html));
+check("index.html has numOnLidGap number input", /<input type="number" id="numOnLidGap"/.test(html));
+const vpStart = html.indexOf("<aside id=\"viewport\">");
+const vpControls = html.slice(vpStart, html.indexOf("</div>", html.indexOf("viewportControls")));
+check("chkSideBySide inside viewport controls",
+  vpControls.includes("chkSideBySide"));
+check("numOnLidGap inside viewport controls", vpControls.includes("numOnLidGap"));
+
+// --- Control page no longer carries the preview layout fields ---
+const formsSrc = await fetch("yappForms.js?v=27&cb=" + Date.now()).then(r => r.text());
+check("yappForms.js dropped 'Show side by side'", !formsSrc.includes("Show side by side"));
+check("yappForms.js dropped 'On-lid gap'", !formsSrc.includes("On-lid gap"));
+
+const container = document.createElement("div");
+buildControlPage(container);
+const labels = [...container.querySelectorAll("label")].map(l => l.textContent);
+check("Control page has no side-by-side row",
+  !labels.some(t => t.includes("side by side")), labels.join("|"));
+check("Control page has no on-lid-gap row",
+  !labels.some(t => t.includes("On-lid gap")), labels.join("|"));
+const legends = [...container.querySelectorAll("legend")].map(l => l.textContent);
+check("Control page keeps Box colours", legends.includes("Box colours"), legends.join("|"));
+
+// --- main.js wiring (source check) ---
+const mainSrc = await fetch("main.js?v=27&cb=" + Date.now()).then(r => r.text());
+check("main.js wires chkSideBySide to state",
+  /chkSideBySide\.addEventListener\("change"[\s\S]{0,120}updateBoxParam\("showSideBySide"/.test(mainSrc));
+check("main.js wires numOnLidGap to state",
+  /numOnLidGap\.addEventListener\("change"[\s\S]{0,120}updateBoxParam\("onLidGap"/.test(mainSrc));
+check("main.js disables gap while side by side",
+  /numOnLidGap\.disabled = chkSideBySide\.checked/.test(mainSrc));
+check("main.js syncs viewport controls on load",
+  /syncViewportControls\(\);\s*showPage\("page-box"\)/.test(mainSrc));
+check("main.js syncs viewport controls on reset",
+  /rebuildAllPages\(\);\s*syncViewportControls\(\);/.test(mainSrc));
+
+// --- state round trip for the two parameters ---
+updateBoxParam("showSideBySide", false);
+check("showSideBySide updates state", state.box.showSideBySide === false);
+updateBoxParam("onLidGap", 4.5);
+check("onLidGap updates state", state.box.onLidGap === 4.5);
+updateBoxParam("showSideBySide", true);
+
+const summary = fails === 0 ? "ALL PASS" : `${fails} FAILURES`;
+document.getElementById("out").textContent = lines.join("\n") + `\n\n${summary}`;
+</script>
+</body>
+</html>

@@ -1,7 +1,7 @@
-// fileVersion: [20] - 15-12-2026 - 00:03
+// fileVersion: [21] - 16-12-2026 11:39
 // Form builders for the interactive manual pages.
 
-import { state, updateBoxParam, defaultBoxParams, shapeNames, faceNames, yappConstants, notify, boxMountFaces, migratePcbStand } from "./yappState.js?v=26";
+import { state, updateBoxParam, defaultBoxParams, shapeNames, faceNames, yappConstants, notify, boxMountFaces, migratePcbStand } from "./yappState.js?v=27";
 
 const C = yappConstants;
 
@@ -763,31 +763,11 @@ const labelColorPalette = [
   ["Teal", "#3aa0a0"],
 ];
 
-// Control page: preview layout and display options.
-// New options can be added here as more settings become available.
+// Control page: display options. The preview layout controls (side by side,
+// on-lid gap) moved to the camera view window in issue #215; new display
+// options can be added here as more settings become available.
 export function buildControlPage(container) {
-  container.innerHTML = "<h2>4. Control</h2><p>Preview layout and display options.</p>";
-
-  const fs = document.createElement("fieldset");
-  fs.className = "fieldset";
-  const legend = document.createElement("legend");
-  legend.textContent = "Preview layout";
-  fs.append(legend);
-
-  const sideBySideRow = document.createElement("div");
-  sideBySideRow.className = "param-row";
-  const sideBySideLab = document.createElement("label");
-  sideBySideLab.textContent = "Show side by side";
-  const sideBySideChk = document.createElement("input");
-  sideBySideChk.type = "checkbox";
-  sideBySideChk.checked = state.box.showSideBySide;
-  sideBySideChk.addEventListener("change", () => updateBoxParam("showSideBySide", sideBySideChk.checked));
-  sideBySideRow.append(sideBySideLab, sideBySideChk);
-  fs.append(sideBySideRow);
-
-  fs.append(numberRow("On-lid gap", state.box.onLidGap, v => updateBoxParam("onLidGap", v)));
-
-  container.append(fs);
+  container.innerHTML = "<h2>4. Control</h2><p>Display colours. The preview layout controls (side by side, on-lid gap) live in the camera view window.</p>";
 
   // Box colours: outer and inner surfaces of the preview.
   const colorFs = document.createElement("fieldset");

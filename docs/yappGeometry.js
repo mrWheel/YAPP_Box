@@ -1,4 +1,4 @@
-// fileVersion: [21] - 15-12-2026 - 00:03
+// fileVersion: [22] - 16-12-2026 11:39
 // Simplified 3D geometry builder for the YAPP_Box preview.
 // The box is built as an assembly of opaque slabs (floor, four walls, lid)
 // so faces and contours are clearly visible against the light background.
@@ -8,9 +8,13 @@ import * as THREE from "three";
 import { Brush, Evaluator, SUBTRACTION, INTERSECTION, ADDITION } from "three-bvh-csg";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { computeShell, getPCB, resolveStandoffHeight, yappConstants, boxStyles, boxMountFaces,
-  pcbStandHeight, pcbStandGap, pcbStandPart, pcbStandType, pcbStandCorner, pcbStandCoord } from "./yappState.js?v=26";
+  pcbStandHeight, pcbStandGap, pcbStandPart, pcbStandType, pcbStandCorner, pcbStandCoord } from "./yappState.js?v=27";
 
 const C = yappConstants;
+
+// Colour of the PCB cross section shown when the section planes cut the
+// board (issue #214): copper, clearly distinct from the green board faces.
+export const PCB_SECTION_COLOR = 0xb87333;
 
 // Predefined mask patterns, translated from the generator's mask table
 // (YAPPgenerator_v3.scad:416-492). pattern "square"/"hex" maps to
@@ -1835,6 +1839,36 @@ function buildAxisRulers(shell) {
   return group;
 }
 
+// Move the PCB section caps (issue #214) to the active clipping planes.
+// cutX/cutY are the absolute cut coordinates, or null when that axis is not
+// clipped (slider at 100%). A cap shows only while the cut plane passes
+// through the board, i.e. strictly inside its bounds; outside that range the
+// board is either fully kept (no cross section) or fully clipped (hidden).
+// The caps sit a hair inside the cut plane: three.js discards fragments that
+// lie exactly on a clipping plane, so a quad placed precisely at cutX/cutY
+// would be clipped by the very plane it caps (verified empirically; 0.01 mm
+// is invisible at model scale).
+const CAP_EPS = 0.01;
+
+export function updatePcbSectionCaps(group, cutX, cutY) {
+  const info = group && group.userData && group.userData.pcbSection;
+  if (!info) return;
+  const b = info.bounds;
+  const zc = (b.z0 + b.z1) / 2;
+  const showX = cutX !== null && cutX > b.x0 && cutX < b.x1;
+  info.capX.visible = showX;
+  if (showX) {
+    info.capX.position.set(cutX - CAP_EPS, (b.y0 + b.y1) / 2, zc);
+    info.capX.scale.set(b.z1 - b.z0, b.y1 - b.y0, 1);
+  }
+  const showY = cutY !== null && cutY > b.y0 && cutY < b.y1;
+  info.capY.visible = showY;
+  if (showY) {
+    info.capY.position.set((b.x0 + b.x1) / 2, cutY - CAP_EPS, zc);
+    info.capY.scale.set(b.x1 - b.x0, b.z1 - b.z0, 1);
+  }
+}
+
 // Main build function: returns a THREE.Group with the whole box preview.
 export function buildBoxPreview(state, options = {}) {
   const p = state.box;
@@ -1957,6 +1991,30 @@ export function buildBoxPreview(state, options = {}) {
     const pcb = getPCB(p, shell, stands);
     pcbMesh.position.set(pcb.x + p.pcbLength / 2, pcb.y + p.pcbWidth / 2, pcb.z - p.pcbThickness / 2);
     group.add(pcbMesh);
+    // Section caps (issue #214): the clipping planes cut the board open and
+    // would leave the cross section hollow, so the board reads as having no
+    // thickness. Two quads in a distinct copper colour cap the cut faces;
+    // main.js moves them with the section sliders via updatePcbSectionCaps().
+    const capMat = new THREE.MeshStandardMaterial({
+      color: PCB_SECTION_COLOR,
+      wireframe: options.wireframe || false,
+      side: THREE.DoubleSide,
+    });
+    const capX = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), capMat);
+    capX.rotation.y = Math.PI / 2;  // normal +X: width spans Y, height spans Z
+    const capY = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), capMat);
+    capY.rotation.x = -Math.PI / 2; // normal +Y: width spans X, height spans Z
+    capX.visible = false;
+    capY.visible = false;
+    group.add(capX, capY);
+    group.userData.pcbSection = {
+      capX, capY,
+      bounds: {
+        x0: pcb.x, x1: pcb.x + p.pcbLength,
+        y0: pcb.y, y1: pcb.y + p.pcbWidth,
+        z0: pcb.z - p.pcbThickness, z1: pcb.z,
+      },
+    };
     // Switch body references sit on the PCB (issue #197), like the
     // generator's showSwitches/drawSwitchOnPCB preview.
     addSwitchBodies(group, p, shell, state.pushButtons, stands);

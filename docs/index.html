@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>YAPP_Box Interactive Manual</title>
-<link rel="stylesheet" href="style.css?v=26">
+<link rel="stylesheet" href="style.css?v=27">
 <script type="importmap">
 {
   "imports": {
@@ -44,6 +44,12 @@
       <label><input type="checkbox" id="chkLid" checked> Lid</label>
       <label><input type="checkbox" id="chkBase" checked> Base</label>
       <label><input type="checkbox" id="chkPcb" checked> PCB</label>
+      <label title="Show the lid beside the base instead of stacked on top (preview only, issue #215)">
+        <input type="checkbox" id="chkSideBySide" checked> Side by side
+      </label>
+      <label class="viewport-number" title="Gap between base and lid when stacked (preview only; used when Side by side is off)">
+        On-lid gap <input type="number" id="numOnLidGap" min="0" step="0.5" value="0">
+      </label>
       <label class="section-slider" title="Section plane position along X (issue #200)">
         X <input type="range" id="sldSectionX" min="0" max="100" value="100">
       </label>
@@ -62,6 +68,6 @@
     </section>
   </aside>
 </div>
-<script type="module" src="main.js?v=26"></script>
+<script type="module" src="main.js?v=27"></script>
 </body>
 </html>

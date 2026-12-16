@@ -4,7 +4,7 @@
 // expects, so users can copy the code and paste it into their own program.
 
 import { state, yappConstants, boxMountFaces, boxMountFilletRadius, migratePcbStand,
-  pcbStandCorner, pcbStandPart, pcbStandType, pcbStandCoord, pcbStandFillet } from "./yappState.js?v=26";
+  pcbStandCorner, pcbStandPart, pcbStandType, pcbStandCoord, pcbStandFillet } from "./yappState.js?v=27";
 
 const C = yappConstants;
 

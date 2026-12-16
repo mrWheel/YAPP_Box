@@ -1,4 +1,4 @@
-/* fileVersion: [11] - 15-12-2026 - 14:50 */
+/* fileVersion: [12] - 16-12-2026 11:39 */
 * { box-sizing: border-box; }
 
 body {
@@ -208,6 +208,16 @@ body {
 #viewportControls .section-slider input[type="range"] {
   width: 110px;
   accent-color: #3d7bfd;
+}
+
+/* Numeric field for the on-lid gap in the viewport bar (issue #215). */
+#viewportControls input[type="number"] {
+  width: 5em;
+}
+
+#viewportControls input:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 
 /* Sub-tab bar inside a page (one tab per face on the Cutouts page) */

@@ -19,8 +19,8 @@ window.addEventListener("error", e => {
 </script>
 <script type="module">
 import * as THREE from "three";
-import { defaultState } from "./yappStateDefaults.js?v=26";
-import { computeShell } from "./yappState.js?v=26";
+import { defaultState } from "./yappStateDefaults.js?v=27";
+import { computeShell } from "./yappState.js?v=27";
 
 const lines = [];
 let fails = 0;
@@ -99,7 +99,7 @@ check("point beyond X plane is clipped", planeX.distanceToPoint(pBeyond) < 0);
 check("point before X plane is kept", planeX.distanceToPoint(pBefore) > 0);
 
 // --- main.js wiring (source check) ---
-const mainSrc = await fetch("main.js?v=26&cb=" + Date.now()).then(r => r.text());
+const mainSrc = await fetch("main.js?v=27&cb=" + Date.now()).then(r => r.text());
 check("main.js enables localClippingEnabled", /localClippingEnabled\s*=\s*true/.test(mainSrc));
 check("main.js sets renderer.clippingPlanes", /renderer\.clippingPlanes\s*=/.test(mainSrc));
 check("main.js wires slider input events", /addEventListener\("input", applySectionPlanes\)/.test(mainSrc));
